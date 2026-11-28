@@ -28,6 +28,7 @@ from app.deps import (
 from app.middleware import MaxBodySizeMiddleware, SecurityHeadersMiddleware
 from app.models import (
     AccessPoint,
+    FirmwareImage,
     AuditEvent,
     BackupPolicy,
     ConfigBackup,
@@ -58,6 +59,9 @@ from app.schemas import (
     BackupOut,
     CredentialProfileCreate,
     CredentialRevealRequest,
+    FirmwareImageOut,
+    FirmwareImageUpdate,
+    FirmwareUpgradeRequest,
     SettingsChangeRequest,
     CredentialProfileOut,
     DashboardOut,
@@ -99,6 +103,8 @@ from app.services.backup_history import backup_status_rows, backup_summary, get_
 from app.services.config_text import diff_configs
 from app.services import floorplans as fp
 from app.services import ap_settings, settings_jobs
+from app.services import firmware_jobs, firmware_library as fwlib
+from app.services.firmware import FirmwareError, clean_metadata
 from app.services.clusters import build_clusters
 from app.services.netconfig import analyze as analyze_netconfig
 from app.services.help_content import build_help
@@ -169,7 +175,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)
-app.add_middleware(MaxBodySizeMiddleware, max_bytes=settings.request_max_bytes, session_cookie_name=settings.session_cookie_name)
+app.add_middleware(MaxBodySizeMiddleware, max_bytes=settings.request_max_bytes, session_cookie_name=settings.session_cookie_name, streamed_max_bytes=settings.firmware_max_bytes + 65536)
 app.add_middleware(SecurityHeadersMiddleware, production=settings.app_env == "production")
 
 
@@ -1860,6 +1866,100 @@ def read_network_config(ap_id: str, _: AuthContext = Depends(require_admin), db:
 def read_clusters(_: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
     """Access points grouped into clusters by the conductor address each reports (read-only; from the newest `show summary` readings)."""
     return build_clusters(db)
+
+
+@app.get("/api/v1/firmware")
+def firmware_overview(_: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    """The image library, what each AP is running (from its latest reading) and whether the APs can fetch an image from this server."""
+    images = list(db.scalars(select(FirmwareImage).order_by(FirmwareImage.created_at.desc())))
+    return {
+        "images": [firmware_jobs.image_out(i) for i in images],
+        "access_points": firmware_jobs.ap_states(db),
+        "server": fwlib.server_status(),
+        "limits": {"max_image_bytes": get_settings().firmware_max_bytes, "library_bytes": fwlib.library_bytes(db), "max_library_bytes": get_settings().firmware_max_total_bytes},
+    }
+
+
+@app.put("/api/v1/firmware/images", response_model=FirmwareImageOut, status_code=201)
+async def upload_firmware_image(
+    request: Request,
+    filename: str = Query(min_length=1, max_length=128),
+    ap_class: str | None = Query(default=None, max_length=32),
+    version: str | None = Query(default=None, max_length=32),
+    build: str | None = Query(default=None, max_length=16),
+    notes: str | None = Query(default=None, max_length=500),
+    auth: AuthContext = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    """Receive one image as the raw request body (streamed to disk, never held in memory). The file name must be plain; the class and version come from the
+    name when it follows the usual pattern, else from the query."""
+    try:
+        image = await fwlib.store_upload(db, request.stream(), filename=filename, ap_class=ap_class, version=version, build=build, notes=notes, uploader=auth.user.id)
+    except FirmwareError as exc:
+        db.rollback()
+        detail = {"message": str(exc), "existing_id": exc.existing.id} if isinstance(exc, fwlib.DuplicateImage) else str(exc)
+        raise HTTPException(status_code=exc.status, detail=detail)
+    record_event(db, action="firmware.image.uploaded", actor_user_id=auth.user.id, object_type="firmware_image", object_id=image.id,
+                 details={"filename": image.filename, "ap_class": image.ap_class, "version": image.version, "size_bytes": image.size_bytes, "sha256": image.sha256})
+    db.commit()
+    db.refresh(image)
+    return image
+
+
+@app.patch("/api/v1/firmware/images/{image_id}", response_model=FirmwareImageOut)
+def update_firmware_image(image_id: str, body: FirmwareImageUpdate, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    image = db.get(FirmwareImage, image_id)
+    if not image:
+        raise HTTPException(status_code=404, detail="firmware image not found")
+    try:
+        meta = clean_metadata(filename=image.filename, ap_class=body.ap_class if body.ap_class is not None else image.ap_class,
+                              version=body.version if body.version is not None else image.version, build=image.build,
+                              notes=body.notes if body.notes is not None else image.notes)
+    except FirmwareError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc))
+    image.ap_class, image.version, image.notes = meta["ap_class"], meta["version"], meta["notes"]
+    record_event(db, action="firmware.image.updated", actor_user_id=auth.user.id, object_type="firmware_image", object_id=image.id,
+                 details={"ap_class": image.ap_class, "version": image.version})
+    db.commit()
+    db.refresh(image)
+    return image
+
+
+@app.delete("/api/v1/firmware/images/{image_id}", status_code=204)
+def delete_firmware_image(image_id: str, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    image = db.get(FirmwareImage, image_id)
+    if not image:
+        raise HTTPException(status_code=404, detail="firmware image not found")
+    details = {"filename": image.filename, "version": image.version, "sha256": image.sha256}
+    try:
+        fwlib.delete_image(db, image)
+    except FirmwareError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status, detail=str(exc))
+    record_event(db, action="firmware.image.deleted", actor_user_id=auth.user.id, object_type="firmware_image", object_id=image_id, details=details)
+    db.commit()
+    return Response(status_code=204)
+
+
+@app.post("/api/v1/firmware/upgrade/preview")
+def preview_firmware_upgrade(body: FirmwareUpgradeRequest, _: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    try:
+        return firmware_jobs.preview(db, body.image_id, body.ap_ids)
+    except firmware_jobs.FirmwareRequestError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message)
+
+
+@app.post("/api/v1/firmware/upgrade", response_model=JobOut, status_code=202)
+def start_firmware_upgrade(body: FirmwareUpgradeRequest, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    """Queue an upgrade. The first access point is the canary: the batch stops at the first one that does not end on the new version."""
+    try:
+        job = firmware_jobs.queue(db, image_id=body.image_id, ap_ids=body.ap_ids, acknowledge=body.acknowledge, actor=auth.user.id)
+    except firmware_jobs.FirmwareRequestError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status, detail=exc.message)
+    db.commit()
+    db.refresh(job)
+    return job
 
 
 @app.get("/api/v1/settings/catalog")

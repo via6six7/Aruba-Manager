@@ -31,6 +31,12 @@ x-app-environment: &app-environment
   DEPLOYMENT_MAX_TARGETS: ${DEPLOYMENT_MAX_TARGETS:-100}
   NETWORK_CONNECT_TIMEOUT_SECONDS: ${NETWORK_CONNECT_TIMEOUT_SECONDS:-8}
   NETWORK_COMMAND_TIMEOUT_SECONDS: ${NETWORK_COMMAND_TIMEOUT_SECONDS:-20}
+  FIRMWARE_PUBLIC_HOST: ${FIRMWARE_PUBLIC_HOST:-}
+  FIRMWARE_PORT: ${FW_PORT:-8089}
+  FIRMWARE_MAX_BYTES: ${FIRMWARE_MAX_BYTES:-629145600}
+  FIRMWARE_TOKEN_MINUTES: ${FIRMWARE_TOKEN_MINUTES:-45}
+  FIRMWARE_POLL_SECONDS: ${FIRMWARE_POLL_SECONDS:-15}
+  FIRMWARE_UPGRADE_TIMEOUT_MINUTES: ${FIRMWARE_UPGRADE_TIMEOUT_MINUTES:-30}
   PLATFORM_CATALOG_OVERLAY_FILE: ${PLATFORM_CATALOG_OVERLAY_FILE:-}
   PLATFORM_CATALOG_OVERLAY_SHA256: ${PLATFORM_CATALOG_OVERLAY_SHA256:-}
 
@@ -151,6 +157,7 @@ services:
       - "8443"
     volumes:
       - ./platforms:/etc/aruba-manager/platforms:ro
+      - firmware_images:/data/firmware
     networks:
       - edge
       - data
@@ -176,9 +183,41 @@ services:
         condition: service_completed_successfully
     volumes:
       - ./platforms:/etc/aruba-manager/platforms:ro
+      - firmware_images:/data/firmware:ro
+      - firmware_tokens:/data/fw-tokens
     networks:
       - data
       - ap_mgmt
+    <<: *app-security
+
+  # The only service the access points connect TO: it serves one firmware image to one AP network, with a one-time token, over plain HTTP (an AP's
+  # `upgrade-image` takes ftp/tftp/http URLs only). It has no database, no secrets and no access to the images volume except read-only.
+  fwserver:
+    image: aruba-manager-app:0.1.4.5
+    pull_policy: never
+    command: ["-m", "app.fwserver"]
+    restart: unless-stopped
+    environment:
+      AP_ALLOWED_CIDRS: ${AP_ALLOWED_CIDRS:-192.0.2.0/24}
+      FIRMWARE_DIR: /data/firmware
+      FIRMWARE_TOKENS_DIR: /data/fw-tokens
+      FW_PORT: "8089"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${FW_BIND_ADDRESS:-127.0.0.1}:${FW_PORT:-8089}:8089"
+    volumes:
+      - firmware_images:/data/firmware:ro
+      - firmware_tokens:/data/fw-tokens
+    networks:
+      - ap_mgmt
+    healthcheck:
+      test: ["CMD", "/venv/bin/python", "-c", "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8089/healthz', timeout=3).read())"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     <<: *app-security
 
 secrets:
@@ -199,6 +238,8 @@ secrets:
 
 volumes:
   postgres_data:
+  firmware_images:
+  firmware_tokens:
 
 networks:
   edge:

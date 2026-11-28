@@ -23,7 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-CONTENT_VERSION = "2026.11.22.2"
+CONTENT_VERSION = "2026.11.22.3"
 
 LEVELS = [
     {"key": "observed", "label": "Seen on your AP", "meaning": "Output of this command was captured from a real access point in this project. This is the strongest evidence available; it still covers only the models and firmware listed."},
@@ -38,7 +38,7 @@ KINDS = [
     {"key": "concept", "label": "Config syntax"},
     {"key": "troubleshooting", "label": "Troubleshooting"},
 ]
-VALID_PAGES = {"dashboard", "aps", "sites", "security", "netsvc", "clusters", "guests", "platforms", "wireless", "deployments", "compliance", "credentials", "backups", "diagnostics", "jobs", "audit", "help"}
+VALID_PAGES = {"dashboard", "aps", "sites", "security", "netsvc", "clusters", "firmware", "guests", "platforms", "wireless", "deployments", "compliance", "credentials", "backups", "diagnostics", "jobs", "audit", "help"}
 
 _SEEN_A = "AP-325 on Instant 8.10.0.24 (a one-AP cluster's conductor)"
 _SEEN_B = "AP-325 on AOS 10.4.1.9 LSR (factory-fresh, over the console)"
@@ -104,10 +104,10 @@ _GUIDES = [
     E("g-what-runs", "guide", "Exactly which commands this application runs on your APs", "Only read-only show commands, from fixed lists; there is no raw CLI box.",
       ["Discovery: show version, show summary, show aps, show ap-env, show swarm state, show network, show running-config. Over REST, a refusal of any of these except show version and show running-config is recorded as a warning and discovery continues; those two must succeed.",
        "Backup: show running-config. Support bundle (snapshot): show version, about, summary, aps, ap-env, swarm state, clock, cpu, memory, image, fault, config-status, radio-mode-history, network, ip interface brief, country-codes. Full bundle adds show tech-support and show tech-support supplemental.",
-       "Live readings (Refresh from AP on the Security, Network Services and Guests & Clients pages): show summary and show clients, on demand. show summary is also read at every discovery.",
+       "Live readings (Refresh from AP on the Security, Network Services, Guests & Clients, Clusters and Firmware pages): show summary, show clients and show image version, on demand. show summary is also read at every discovery. During a firmware upgrade the manager also reads show image version and show upgrade info.",
        "Over SSH the manager also sends the session setting 'no paging' first so long output is not held at a --More-- prompt; a refusal is ignored (the AOS 10.4.1.9 console answers '% Parse error').",
        "Changes (a WLAN profile) are made through a separate, typed deployment path that backs up, tries a canary first, verifies and can roll back. The API accepts profile names and structured values, never a command string.",
-       "Beyond reading, this application sends configuration only when you press Apply on a settings change, a wireless profile deployment, a rollback or an undo, and only lines it generated from validated values (see Editing settings on an access point). Commands are never typed by a caller."],
+       "Beyond reading, this application sends configuration only when you press Apply on a settings change, a wireless profile deployment, a rollback or an undo, and only lines it generated from validated values (see Editing settings on an access point). The one other thing it sends is upgrade-image <address> when you start a firmware upgrade, with an address it built itself. Commands are never typed by a caller."],
       category="Safety", verification="manager", tags=["commands", "read-only", "what does it run", "safety", "ssh", "rest"], related=["c-no-paging", "g-bundles", "g-deployments"],
       evidence="From the discovery and diagnostics command lists in this application's code."),
     E("g-backups", "guide", "Backups: manual, scheduled and before changes", "Encrypted copies of each AP's running configuration, with retention and a schedule.",
@@ -614,7 +614,42 @@ _ALPHA7 = [
 ]
 
 
+
+# ---------------------------------------------------------------------------------------------------------------
+# v0.1.5.2-alpha.8: firmware images and upgrades
+# ---------------------------------------------------------------------------------------------------------------
+_ALPHA8 = [
+    E("g-firmware", "guide", "Firmware: the image library and upgrades", "Keep several images, choose which one each access point gets, upgrade one AP first, and read the AP to confirm.",
+      ["Upload images on the Firmware page (the file you downloaded for your AP class). Each is stored as it arrived with its SHA-256; an identical file is refused as a duplicate; class and version come from the file name when it follows the usual pattern, otherwise you type them. Keep as many as you need: you choose the image per upgrade.",
+       "An upgrade first reads the AP live (its running image and class) and refuses an image of the wrong class or the version it already runs; a downgrade is a warning. It takes a configuration backup, then sends `upgrade-image <address>`. The address points at the firmware server on this VM and contains a one-time token that expires and is deleted when the upgrade ends. The AP downloads the image itself.",
+       "Then the manager reads the AP's image every few seconds (the AP is unreachable while it reboots) until it reports the new version as its primary partition, or the time limit passes. The result shows what the AP fetched, the before and after versions, and the checks. A configuration backup is taken afterwards and discovery is queued to refresh the model and version.",
+       "With several access points the first is the canary: the others wait, and the first one that does not report the new version stops the batch. Nothing is rolled back automatically and nothing is retried: the AP keeps its previous image in its other partition, and whether to switch back is a decision to make with the AP in front of you.",
+       "NOT validated: this application has not yet run an upgrade on a real AP. What was read from a real AP-325: `upgrade-image` takes an ftp, tftp or http address (https is not offered, which is why the firmware server uses plain HTTP, restricted to your AP networks and to one image per token), and the layout of `show image version` and `show upgrade info`. How the AP behaves while it downloads and reboots is unknown; the upgrade is tested against an imitation that really downloads from the real server. Do the first one on a lab AP.",
+       "On a VM installed before alpha.8 the firmware port is not open yet: reinstall, or open TCP 8089 from your AP networks in the VM's firewall and set FIRMWARE_PUBLIC_HOST and FW_BIND_ADDRESS to the VM's address in /opt/aruba-manager/.env."],
+      category="Safety", verification="manager", evidence="Read-only commands run on an AP-325 (AOS 10.4.1.9); the upgrade itself has not been run on any AP.", tags=["firmware", "upgrade", "image", "library", "upgrade-image", "partition", "reboot", "canary", "download"],
+      related=["x-upgrade-image", "x-show-image", "t-firmware-timeout", "g-jobs"], app_link=link("firmware", "Open Firmware")),
+    E("x-upgrade-image", "command", "upgrade-image <url>", "Makes the AP download and install an image from an ftp, tftp or http address. Not run by this project yet.",
+      ["`upgrade-image ?` on an AP-325 answers '<url>  ftp/tftp/http URL syntax'; `upgrade-image` alone is '% Incomplete command.' and `upgrade` alone is '% Parse error'. `copy ?` lists config, core-file, crypto, flash, sftp and tftp.",
+       "This application sends exactly one form: upgrade-image http://<this VM>:<port>/fw/<one-time token>/<file name>. Whether the AP prints anything, keeps the session busy while it downloads, or drops it when it reboots has not been seen, so a timeout or a dropped session after sending is not treated as a failure: the job reads the AP's image version to find out."],
+      category="CLI: changes", verification="observed", command="upgrade-image <url>", evidence="Help text and refusals captured on an AP-325 (AOS 10.4.1.9); the command was never run to completion.", platforms=[_SEEN_B],
+      tags=["upgrade-image", "firmware", "url", "http", "tftp"], related=["g-firmware", "x-show-image"], app_link=link("firmware", "Open Firmware"),
+      example="upgrade-image ?\n    <url>     ftp/tftp/http URL syntax\nupgrade-image\n    % Incomplete command.\nupgrade ?\n    % Parse error"),
+    E("x-show-image", "command", "show image version / show upgrade info", "The running and backup partitions, the AP's image class, and the upgrade status table.",
+      ["`show image version` prints the primary and backup partition (number, build time, build version such as 10.4.1.9_93201 LSR) and 'AP Images Classes': the class an image must match (Hercules on an AP-325). A backup partition with nothing on it prints 'null'.",
+       "`show upgrade info` prints a 'swarm upgrade status' table (Mac, IP Address, Seed AP, AP Class, Status, Image Info, Error Detail) and settings such as Auto reboot, Use external URL, Switch Partition and Upgrade in process."],
+      category="CLI: discovery", verification="observed", command="show image version", evidence="Both outputs captured on an AP-325 (AOS 10.4.1.9); a sanitised copy is shown.", platforms=[_SEEN_B],
+      tags=["show image", "show upgrade info", "partition", "class", "hercules", "swarm upgrade status"], related=["g-firmware", "x-upgrade-image", "c-image"], app_link=link("firmware", "Open Firmware"),
+      example="Primary Partition                 :1\nPrimary Partition Build Version   :10.4.1.9_93201 LSR (Digitally Signed - Production Build)\nBackup Partition                  :0\nBackup Partition Build Version    :null\nAP Images Classes\n-----------------\nClass\n-----\nHercules\n\nswarm upgrade status\n--------------------\nMac                IP Address     Seed AP  AP Class  Status    Image Info  Error Detail\n---                ----------     -------  --------  ------    ----------  ------------\naa:bb:cc:dd:ee:01  198.51.100.89  No       Hercules  image-ok  From Seed   none\nAuto reboot           :enable\nSwitch Partition      :enable\nUpgrade in process    :No"),
+    E("t-firmware-timeout", "troubleshooting", "An upgrade did not finish", "Read the per-AP result, then read the AP's image before doing anything else.",
+      ["'Not started: a check failed': nothing was sent. The result names the check (wrong class, same version, no SSH trust, firmware server address not configured).",
+       "'Failed': the AP refused the upgrade command, or the manager could not reach it. If the message says the login or SSH host key is no longer accepted, the AP came back with a different identity: re-trust it on Access Points, then press Refresh on the Firmware page.",
+       "'Did not report the new version in time': the AP may still be downloading, may have installed and be rebooting slowly, or may have failed. Look at the fetched byte count in the result: if it is less than the image size the AP did not get all of it (a firewall between the AP and the VM's firmware port, or the address in FIRMWARE_PUBLIC_HOST is wrong for the AP's network). Then read the AP (Refresh) and compare its primary partition with the image.",
+       "Nothing is retried or rolled back automatically. The previous image stays in the AP's other partition."],
+      category="Safety", verification="manager", evidence="Each outcome is covered by tests against an imitation AP.", tags=["firmware", "timeout", "upgrade failed", "fetched", "firewall", "8089"],
+      related=["g-firmware", "x-upgrade-image"], app_link=link("firmware", "Open Firmware")),
+]
+
 @lru_cache(maxsize=1)
 def build_help() -> dict[str, Any]:
-    entries = _GUIDES + _TROUBLE + _OBSERVED + _OBSERVED_2 + _OBSERVED_3 + _ALPHA7 + _EXPECTED + _RECIPES + _listed_entries()
+    entries = _GUIDES + _TROUBLE + _OBSERVED + _OBSERVED_2 + _OBSERVED_3 + _ALPHA7 + _ALPHA8 + _EXPECTED + _RECIPES + _listed_entries()
     return {"version": CONTENT_VERSION, "levels": LEVELS, "kinds": KINDS, "entries": entries}

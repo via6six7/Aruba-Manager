@@ -490,3 +490,11 @@ td small.nc-raw-word { display: block; color: var(--muted); font-family: ui-mono
 .cl-f-info { color: var(--muted); }
 .cl-actions { display: flex; align-items: center; gap: .8rem; padding: .4rem 1.15rem 1rem; flex-wrap: wrap; }
 .cl-actions .muted { font-size: .78rem; flex: 1 1 260px; }
+
+/* Firmware */
+.fw-form { padding: 0 1.15rem 1rem; align-items: start; }
+.fw-actions { display: flex; align-items: center; gap: 1rem; grid-column: span 1; align-self: end; }
+.fw-actions progress { flex: 1; height: .8rem; }
+.fw-note { padding: 0 1.15rem; margin: 0; }
+#fw-upload-panel .form-error { padding: 0 1.15rem .8rem; margin: 0; }
+.ok-text { color: #7bd8a6; }

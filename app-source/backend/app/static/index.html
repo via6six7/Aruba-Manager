@@ -13,6 +13,7 @@
   <script src="/settingseditor.js" defer></script>
   <script src="/netservices.js" defer></script>
   <script src="/clusters.js" defer></script>
+  <script src="/firmware.js" defer></script>
   <script src="/helpsearch.js" defer></script>
   <script src="/help.js" defer></script>
   <script src="/app.js" defer></script>
@@ -49,6 +50,7 @@
         <button data-page="security">Security</button>
         <button data-page="netsvc">Network Services</button>
         <button data-page="clusters">Clusters</button>
+        <button data-page="firmware">Firmware</button>
         <button data-page="guests">Guests &amp; Clients</button>
         <button data-page="platforms">Platform Catalog</button>
         <button data-page="wireless">Wireless Profiles</button>
@@ -204,6 +206,27 @@
           <div id="cl-body"></div>
         </section>
 
+        <section id="page-firmware" class="page">
+          <div class="section-toolbar nc-toolbar">
+            <p id="fw-server" class="muted"></p>
+            <button type="button" class="help-link" data-help="g-firmware">How upgrades work</button><button id="fw-refresh" type="button" class="secondary">Refresh readings from the APs</button><button id="fw-upgrade-button" type="button" class="primary" disabled>Upgrade selected…</button>
+          </div>
+          <p class="callout nc-notice"><strong>Upgrades reboot access points</strong><span>The AP downloads the image you choose, installs it and restarts. This application has not yet run an upgrade on a real AP (its commands were read from one and tested against an imitation), so start with one lab AP you can reach physically.</span></p>
+          <section id="fw-upload-panel" class="panel">
+            <div class="panel-heading"><div><p class="eyebrow">Add to the library</p><h2>Upload an image</h2></div><p id="fw-limits" class="muted"></p></div>
+            <div class="form-grid three-column fw-form">
+              <label>Image file<input id="fw-file" type="file"><small class="hint">The file you downloaded from Aruba / HPE for your AP class. It is streamed to the manager and kept as it is; nothing is unpacked or run.</small></label>
+              <label>AP class<input id="fw-class" maxlength="32" placeholder="Hercules"><small class="hint">Which access points can use it. Read from the file name when it follows the usual pattern.</small></label>
+              <label>Version<input id="fw-version" maxlength="32" placeholder="10.4.1.9"><small class="hint">For example 10.4.1.9. Used to refuse the version an AP already runs and to warn about a downgrade.</small></label>
+              <label class="span-2">Notes<input id="fw-notes" maxlength="500" placeholder="optional: where it came from, what it fixes"><small class="hint">Shown in the library.</small></label>
+              <div class="fw-actions"><button id="fw-upload-button" type="button" class="primary">Upload</button><progress id="fw-progress" class="hidden" max="100" value="0"></progress></div>
+            </div>
+            <p id="fw-upload-hint" class="muted fw-note"></p>
+            <p id="fw-upload-error" class="form-error" role="alert"></p>
+          </section>
+          <div id="fw-body"></div>
+        </section>
+
         <section id="page-guests" class="page">
           <div class="section-toolbar nc-toolbar">
             <label class="inline">Access point<select id="gst-ap"></select></label>
@@ -336,6 +359,19 @@
       <p id="add-ap-error" class="form-error" role="alert"></p>
       <div class="dialog-actions"><button type="button" class="secondary" data-close="add-ap">Cancel</button><button type="submit" class="primary">Probe identity</button></div>
     </form>
+  </dialog>
+
+  <dialog id="fw-dialog">
+    <div class="dialog-card wide">
+      <div class="dialog-heading"><div><p class="eyebrow">Firmware</p><h2>Upgrade access points</h2></div><button type="button" class="icon-button" data-close="fw" aria-label="Close">×</button></div>
+      <p id="fw-dialog-aps" class="muted"></p>
+      <label>Image<select id="fw-image"></select><small class="hint">Only the access points whose class matches can start; the check below says which do.</small></label>
+      <div id="fw-preview" aria-live="polite"></div>
+      <p id="fw-dialog-error" class="form-error" role="alert"></p>
+      <p id="fw-undo-note" class="muted"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="fw">Close</button><button type="button" id="fw-preview-button" class="secondary">Check</button><button type="button" id="fw-start" class="primary" disabled>Start upgrade</button></div>
+      <p class="fine-print">Order matters: the first access point goes first. If it does not report the new version in time, the rest are not touched. Nothing is rolled back automatically: the AP keeps its previous image in its other partition.</p>
+    </div>
   </dialog>
 
   <dialog id="settings-dialog">

@@ -8,7 +8,7 @@ Set-StrictMode -Version Latest
 $PackageRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SourcePath = Join-Path $PackageRoot 'source'
 $AppSourcePath = Join-Path $PackageRoot 'app-source'
-$InstallerVersion = '0.1.5.2-alpha.7'
+$InstallerVersion = '0.1.5.2-alpha.8'
 $GoVersion = '1.27.3'
 $GoSHA256Amd64 = 'f26081f438319757f8a1b46d7d0b2c5ec7583d4038e485e0aa725cfde7885fff'
 

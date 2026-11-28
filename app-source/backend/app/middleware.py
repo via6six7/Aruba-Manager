@@ -14,11 +14,23 @@ class MaxBodySizeMiddleware:
     # and only when the request carries a session cookie, so an anonymous caller cannot make the server buffer
     # megabytes. The route itself still requires an administrator and a CSRF token.
     LARGE_UPLOADS = ((re.compile(r"^/api/v1/floors/[A-Za-z0-9_-]{1,36}/plan$"), "PUT", 10 * 1024 * 1024),)
+    # A firmware image is tens or hundreds of megabytes: it is NOT buffered. The body is passed through as it arrives (the route writes it to disk), the
+    # bytes are counted on the way, and the request is cut off the moment the limit is exceeded. Same condition as above: a session cookie is required.
+    STREAMED_UPLOADS = ((re.compile(r"^/api/v1/firmware/images$"), "PUT"),)
 
-    def __init__(self, app: ASGIApp, max_bytes: int, session_cookie_name: str = "asm_session") -> None:
+    def __init__(self, app: ASGIApp, max_bytes: int, session_cookie_name: str = "asm_session", streamed_max_bytes: int = 0) -> None:
         self.app = app
         self.max_bytes = max_bytes
         self.session_cookie_name = session_cookie_name.encode("ascii")
+        self.streamed_max_bytes = streamed_max_bytes
+
+    def _streamed(self, scope: Scope, headers: dict[bytes, bytes]) -> bool:
+        if not self.streamed_max_bytes:
+            return False
+        return any(
+            scope.get("method") == method and pattern.match(scope.get("path", "")) and self.session_cookie_name + b"=" in headers.get(b"cookie", b"")
+            for pattern, method in self.STREAMED_UPLOADS
+        )
 
     def _limit_for(self, scope: Scope, headers: dict[bytes, bytes]) -> int:
         for pattern, method, limit in self.LARGE_UPLOADS:
@@ -33,6 +45,9 @@ class MaxBodySizeMiddleware:
             return
 
         headers = dict(scope.get("headers", []))
+        if self._streamed(scope, headers):
+            await self._stream(scope, receive, send, headers)
+            return
         max_bytes = self._limit_for(scope, headers)
         content_length = headers.get(b"content-length")
         if content_length:
@@ -83,6 +98,46 @@ class MaxBodySizeMiddleware:
             return await receive()
 
         await self.app(scope, replay_receive, send)
+
+
+    async def _stream(self, scope: Scope, receive: Receive, send: Send, headers: dict[bytes, bytes]) -> None:
+        limit = self.streamed_max_bytes
+        declared = headers.get(b"content-length")
+        if declared:
+            try:
+                if int(declared) > limit:
+                    await JSONResponse({"detail": "request body too large"}, status_code=413)(scope, receive, send)
+                    return
+            except ValueError:
+                await JSONResponse({"detail": "invalid content length"}, status_code=400)(scope, receive, send)
+                return
+        total = 0
+        started = False
+
+        async def counting_receive() -> Message:
+            nonlocal total
+            message = await receive()
+            if message["type"] == "http.request":
+                total += len(message.get("body", b""))
+                if total > limit:
+                    raise _TooLarge()
+            return message
+
+        async def tracking_send(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, counting_receive, tracking_send)
+        except _TooLarge:
+            if not started:
+                await JSONResponse({"detail": "request body too large"}, status_code=413)(scope, receive, send)
+
+
+class _TooLarge(Exception):
+    pass
 
 
 class SecurityHeadersMiddleware:

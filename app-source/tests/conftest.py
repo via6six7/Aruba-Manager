@@ -29,3 +29,19 @@ def isolated_db(tmp_path) -> Iterator[Session]:
     with Session(engine, expire_on_commit=False, autoflush=False) as session:
         yield session
     engine.dispose()
+
+
+@pytest.fixture
+def fw_env(tmp_path, monkeypatch):
+    """Point the firmware library and the token directory at a scratch folder, with small limits and a public address set."""
+    from app.settings import get_settings
+
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "firmware_dir", tmp_path / "fw")
+    monkeypatch.setattr(cfg, "firmware_tokens_dir", tmp_path / "tokens")
+    monkeypatch.setattr(cfg, "firmware_max_bytes", 4 * 1024 * 1024)
+    monkeypatch.setattr(cfg, "firmware_max_total_bytes", 6 * 1024 * 1024)
+    monkeypatch.setattr(cfg, "firmware_min_free_bytes", 0)
+    monkeypatch.setattr(cfg, "firmware_public_host", "198.51.100.50")
+    monkeypatch.setattr(cfg, "firmware_port", 8089)
+    return cfg

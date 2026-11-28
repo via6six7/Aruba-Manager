@@ -1,4 +1,4 @@
-# Aruba Standalone Manager - package v0.1.5.2-alpha.7 (application release 0.1.4.5)
+# Aruba Standalone Manager - package v0.1.5.2-alpha.8 (application release 0.1.4.5)
 
 Package date: 2026-11-22. Supersedes v0.1.5.2-alpha.1 to -alpha.6. Do not install alpha.1 (its client table showed two bogus clients on an AP with none) or alpha.2 (it could not connect over SSH to any AP on port 22: the approved host key never matched). alpha.3 has that fix but not the factory-setup and AOS 10 write support below. Built on v0.1.5.1-alpha.2 (the web GUI freeze fix), which this package keeps.
 
@@ -16,6 +16,7 @@ Package date: 2026-11-22. Supersedes v0.1.5.2-alpha.1 to -alpha.6. Do not instal
 - **Security, Network Services and Guests & Clients.** Read-only views of authentication, access rules, SNMP, syslog and
   proxy from the latest backup, plus live panels and a client table read from the AP (`show summary`, `show clients`).
 - **Help & CLI guide.** A searchable guide whose every entry is labelled by how well it is verified.
+- Since alpha.7: a **Firmware** page: an image library (upload several, see their class, version and SHA-256), the running and backup version of each AP, and upgrades with a class check, a downgrade warning, a canary and verification. The AP downloads the image from a small new `fwserver` service on this VM (port 8089, one-time token, your AP networks only; the installer opens it). **The upgrade itself has not been run on a real AP yet**: only the commands and readings were checked on one. Do the first on a lab AP.
 - Since alpha.6: **edit settings from Network Services** (NTP, syslog, proxy, SNMP, time zone, banner, AP name, LEDs, Telnet) with preview, one guarded transaction, read-back, rollback, canary-first batches and Undo; **WPA3, Enhanced Open and five more SSID options** in Wireless Profiles; a read-only **Clusters** page; a fix for an SNMP community that backup diffs could show in clear. All syntax was written to and read back from a real AP-325 first. A real AP stores an unknown security mode as an OPEN network, so every change is read back and compared.
 - Since alpha.5: Add site takes the floor plan in the same window; Guests & Clients opens on charts and client cards (the table is one click away); every wireless option explains itself; an SSH action on each AP.
 - Since alpha.4: a WPA2-Enterprise profile that names an authentication server the AP does not define is refused in the preview and again before writing (alpha.4 deployed it and reported success); administrators can show a stored device password on the Credentials page (audited).
@@ -29,6 +30,7 @@ Package date: 2026-11-22. Supersedes v0.1.5.2-alpha.1 to -alpha.6. Do not instal
 
 ## What is NOT validated
 
+- Firmware upgrades: never run on any AP. Only `upgrade-image ?`, `show image version` and `show upgrade info` were read from an AP-325. The AP's behaviour while it downloads and reboots, the size of an image, and how long it takes are unknown. A VM installed before alpha.8 needs the firmware port opened by hand (docs/OPERATIONS.md).
 - Settings editing, WPA3 / Enhanced Open and the new SSID options were written to a real AP-325 on AOS 10.4.1.9 only (the lab AP was put back to its baseline each time). Instant 8 APs, the AP-315 and other AOS 10 releases have not been tried: there the read-back decides and a mismatch is rolled back. SNMP v1 and v3 trap hosts, proxy credentials, daylight-saving rules and multi-line banners are not offered because they were not tried.
 - The Clusters page groups by what each AP reports. Output from a cluster MEMBER has not been captured, and joining, leaving or re-electing a conductor has not been tried.
 - Nothing here has been run against a real NAS, a multi-AP cluster, an AP-315 or an AP-535.
@@ -43,7 +45,7 @@ Package date: 2026-11-22. Supersedes v0.1.5.2-alpha.1 to -alpha.6. Do not instal
 
 ## Upgrading
 
-Migrations `0004` to `0010` run automatically at start-up. Take a database backup and keep the master key before upgrading
+Migrations `0004` to `0011` run automatically at start-up. Take a database backup and keep the master key before upgrading
 (see docs/UPGRADE.md).
 
 ---

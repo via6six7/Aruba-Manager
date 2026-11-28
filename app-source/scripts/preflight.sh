@@ -72,6 +72,19 @@ if bind.is_unspecified and not enabled(values, "ALLOW_WILDCARD_BIND"):
 if bind.is_multicast:
     raise SystemExit("preflight failed: HTTPS_BIND_ADDRESS cannot be multicast")
 
+fw_raw = values.get("FW_BIND_ADDRESS", "127.0.0.1").strip()
+try:
+    fw_bind = ipaddress.ip_address(fw_raw)
+except ValueError as exc:
+    raise SystemExit("preflight failed: FW_BIND_ADDRESS must be a literal IP address") from exc
+if fw_bind.is_unspecified and not enabled(values, "ALLOW_WILDCARD_BIND"):
+    raise SystemExit("preflight failed: wildcard firmware-server bind requires an explicit ALLOW_WILDCARD_BIND=true risk decision")
+if fw_bind.is_multicast:
+    raise SystemExit("preflight failed: FW_BIND_ADDRESS cannot be multicast")
+fw_port = values.get("FW_PORT", "8089").strip()
+if not fw_port.isdigit() or not (1024 <= int(fw_port) <= 65535) or fw_port == values.get("HTTPS_PORT", "8443").strip():
+    raise SystemExit("preflight failed: FW_PORT must be 1024-65535 and different from HTTPS_PORT")
+
 hosts = [item.strip() for item in values.get("ALLOWED_HOSTS", "").split(",") if item.strip()]
 if not hosts:
     raise SystemExit("preflight failed: ALLOWED_HOSTS cannot be empty")

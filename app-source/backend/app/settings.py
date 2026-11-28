@@ -64,6 +64,17 @@ class Settings(BaseSettings):
     scheduler_max_exports_per_tick: int = Field(default=5, ge=1, le=50)
     deployment_verify_delay_seconds: float = Field(default=3.0, ge=1.0, le=300.0)
     deployment_max_targets: int = Field(default=100, ge=1, le=100)
+    # Firmware library and the server the APs fetch images from (see app/fwserver.py). The images live on their own volume.
+    firmware_dir: Path = Path("/data/firmware")
+    firmware_tokens_dir: Path = Path("/data/fw-tokens")
+    firmware_max_bytes: int = Field(default=600 * 1024 * 1024, ge=1_048_576, le=4 * 1024**3)
+    firmware_max_total_bytes: int = Field(default=6 * 1024**3, ge=1_048_576, le=100 * 1024**3)
+    firmware_min_free_bytes: int = Field(default=2 * 1024**3, ge=0)
+    firmware_public_host: str = ""             # the address the APs use to reach this server; the installer sets it to the VM's address
+    firmware_port: int = Field(default=8089, ge=1, le=65535)
+    firmware_token_minutes: int = Field(default=45, ge=5, le=240)
+    firmware_poll_seconds: float = Field(default=15.0, ge=0.05, le=120.0)
+    firmware_upgrade_timeout_minutes: int = Field(default=30, ge=2, le=240)
     platform_catalog_overlay_file: Path | None = None
     platform_catalog_overlay_sha256: str | None = None
 

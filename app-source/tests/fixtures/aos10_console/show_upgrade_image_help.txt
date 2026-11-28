@@ -1,0 +1,17 @@
+upgrade-image ?
+    <url>     ftp/tftp/http URL syntax
+upgrade-image
+    % Incomplete command.
+upgrade ?
+    % Parse error
+copy ?
+    config        configuration
+    core-file
+    crypto
+    flash
+    sftp
+    tftp          TFTP file system
+show image ?
+    version     Version information
+show upgrade ?
+    info

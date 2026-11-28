@@ -404,6 +404,41 @@ Migration `0010_wireless_options` adds the columns and widens the security check
 **Clusters** groups access points by the conductor address in each AP's latest `show summary` reading. Use *Read all access points* to refresh them (it queues one read-only `observe` job per
 trusted AP). An AP is shown as the conductor when the conductor address it reports is its own. The findings use the AP's own words. It is read-only: joining, leaving or re-electing a conductor have not been tried on hardware.
 
+## Firmware images and upgrades (alpha.8)
+
+### What it is made of
+
+* **Image library** (Firmware page, `GET /api/v1/firmware`): images are uploaded as the raw request body (`PUT /api/v1/firmware/images?filename=...`), streamed to the `firmware_images`
+  volume as `<id>.bin` while their SHA-256 is computed, never held in memory. Limits: `FIRMWARE_MAX_BYTES` (600 MiB per image), `FIRMWARE_MAX_TOTAL_BYTES` (6 GiB), and
+  `FIRMWARE_MIN_FREE_BYTES` (2 GiB must stay free). An identical file is refused (409, naming the existing image). Class and version come from the file name when it follows the
+  `ArubaInstant_<Class>_<version>_<build>` pattern, otherwise they must be typed.
+* **Firmware server** (`fwserver` container, `app/fwserver.py`): the only service the APs connect to. Plain HTTP on `FW_PORT` (8089), because an AP's `upgrade-image` takes ftp/tftp/http
+  addresses only. It serves `/fw/<token>/<name>` and `/healthz`, nothing else; the token is a 256-bit one-time value the worker writes as a file when an upgrade starts and deletes when it
+  ends (it also expires after `FIRMWARE_TOKEN_MINUTES`, 45); the file served is named by the token file, never by the request; clients must be inside `AP_ALLOWED_CIDRS`; it mounts the
+  images read-only and has no database or secrets. Check it with `docker compose ps fwserver` and `docker compose logs fwserver` (one line per request, token cut to six characters).
+* **Network path**: the installer sets `FW_BIND_ADDRESS` and `FIRMWARE_PUBLIC_HOST` to the VM's address, opens TCP 8089 from the AP networks only (host firewall and Docker's
+  `ARUBA-MANAGER` chain) and refuses a GUI port equal to the firmware port. On a VM installed before alpha.8: add `FW_BIND_ADDRESS=<vm address>`, `FW_PORT=8089` and
+  `FIRMWARE_PUBLIC_HOST=<vm address>` to `/opt/aruba-manager/.env`, run `sudo ufw allow from <AP network> to any port 8089 proto tcp`, add the same ACCEPT/DROP pair for port 8089
+  to the `ARUBA-MANAGER` chain (see `/usr/local/sbin/aruba-manager-firewall`), then `docker compose up -d`.
+
+### An upgrade, step by step (`firmware_upgrade` job)
+
+1. Per AP, live: `show image version` (running and backup partition, AP class). Refused (nothing sent) if the image's class is not one the AP reports, if it already runs that version, if the AP
+   is not writable (SSH trust, platform rules) or the server address is not configured. A downgrade and a missing reading are warnings.
+2. A configuration backup (`pre-upgrade`), a one-time token, then `upgrade-image http://<VM>:8089/fw/<token>/<file>`. An explicit refusal fails the AP; a timeout or a dropped session after
+   sending is **not** a failure (the AP may be downloading or already rebooting).
+3. The worker reads `show image version` every `FIRMWARE_POLL_SECONDS` (15) until the primary partition shows the new version, tolerating an unreachable AP while it reboots, up to
+   `FIRMWARE_UPGRADE_TIMEOUT_MINUTES` (30). A login or host key that is no longer accepted stops it with a plain message. The job result shows how many bytes the AP fetched.
+4. On success: a `post-upgrade` backup, the AP's firmware version updated and a discovery queued. The token is always deleted.
+5. Several APs: the first is the canary; the first one that does not end on the new version stops the batch (the rest show `Not attempted`).
+
+Never done automatically: a rollback (the AP keeps its previous image in its other partition) and a retry (a worker restart marks a stuck upgrade job failed rather than re-running it; stale-job
+recovery waits for the upgrade's own time limit plus 15 minutes first). After a failure, read the AP (Refresh) before doing anything else.
+
+**Not validated on hardware**: the upgrade itself. Read from a real AP-325: the `upgrade-image` help (ftp/tftp/http), `show image version` and `show upgrade info`. How the AP behaves while it
+downloads and reboots is unknown, which is why the first upgrade should be a lab AP you can reach physically, and why the confirmation says so. The tests run the whole flow against an
+imitation AP that really fetches the image from the real firmware server.
+
 ## Off-host copies
 
 The appliance's backups live in its own database. If the VM is lost they are lost with it, so

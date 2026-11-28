@@ -1,0 +1,11 @@
+swarm upgrade status
+--------------------
+Mac                IP Address     Seed AP  AP Class  Status    Image Info  Error Detail
+---                ----------     -------  --------  ------    ----------  ------------
+aa:bb:cc:dd:ee:01  198.51.100.89  No       Hercules  image-ok  From Seed   none
+Auto reboot           :enable
+Use external URL      :disable
+Conductor wait Time   :0 secs 0 count
+Switch Partition      :enable
+Upgrade in process    :No
+UAP convert process   :No

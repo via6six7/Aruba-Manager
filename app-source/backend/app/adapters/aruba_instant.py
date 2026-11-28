@@ -5,6 +5,7 @@ import time
 from app.adapters.base import (
     CollectSpec,
     DeviceAuthenticationError,
+    DeviceIdentityMismatch,
     DeviceProtocolError,
     DiscoveryResult,
     NetworkUnavailable,
@@ -274,3 +275,33 @@ class ArubaInstantSSHAdapter:
             expected_host_key_line=self.expected_host_key_line,
             commands=["configure terminal", *commands, "end", "commit apply"],
         )
+
+    def read_image_info(self) -> str:
+        """`show image version`: the running and backup partitions and the AP's image class (read-only)."""
+        return self._run(["show image version"])["show image version"]
+
+    def read_upgrade_info(self) -> str:
+        """`show upgrade info`: the per-AP upgrade status table and the upgrade settings (read-only)."""
+        return self._run(["show upgrade info"])["show upgrade info"]
+
+    def start_upgrade(self, url: str) -> str:
+        """Tell the AP to fetch and install the image at ``url`` (`upgrade-image <url>`). Returns "accepted" or "no-reply".
+
+        Not run on a real AP yet: what the AP prints, and whether the session stays busy while it downloads, is unknown. So an explicit refusal
+        (`% Parse error` ...) is an error, while a timeout or a dropped session is NOT: the AP may be downloading or already rebooting, and the job
+        decides by reading the AP's image version afterwards. An authentication or host-key failure is always an error.
+        """
+        command = f"upgrade-image {url}"
+        try:
+            results = run_ssh_commands(
+                host=self.address, port=self.port, username=self.username, password=self.password,
+                expected_host_key_line=self.expected_host_key_line, commands=[command],
+            )
+        except (DeviceAuthenticationError, DeviceIdentityMismatch):
+            raise
+        except (NetworkUnavailable, DeviceProtocolError):
+            return "no-reply"
+        refusal = cli_rejection(normalize_cli_output(results[command], command))
+        if refusal:
+            raise DeviceProtocolError(f"the AP refused the upgrade command: {refusal}")
+        return "accepted"

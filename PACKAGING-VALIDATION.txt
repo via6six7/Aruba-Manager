@@ -1,4 +1,4 @@
-ARUBA STANDALONE MANAGER v0.1.5.2-alpha.7 PACKAGING VALIDATION
+ARUBA STANDALONE MANAGER v0.1.5.2-alpha.8 PACKAGING VALIDATION
 
 SCOPE
 - Windows/Proxmox guided installer (behaviour unchanged from v0.1.5.1-alpha.2; version label and rebuilt binaries only)
@@ -12,12 +12,12 @@ INCLUDED PREBUILTS
 - Windows AMD64 GUI executable (rebuilt, Go 1.27.3)
 - Windows ARM64 GUI executable (rebuilt, Go 1.27.3)
 - exact-source fingerprints for both
-- deterministic application source archive (198 files: the 197 listed plus the manifest) and SHA-256 sidecar
+- deterministic application source archive (214 files: the 213 listed plus the manifest) and SHA-256 sidecar
 
 IMPORTANT FOR THIS RELEASE
 - The installer archives only the files listed in app-source/SOURCE-MANIFEST.sha256. Compared with v0.1.5.1-alpha.2 this package
   adds files to that list (migrations, backend modules, browser scripts, tests and sanitised real-capture fixtures, 17 of them new
-  in alpha.2, one more test in alpha.3, seven more in alpha.4, four more in alpha.5, five more in alpha.6, twenty more in alpha.7); SHA256SUMS.txt covers every file in the
+  in alpha.2, one more test in alpha.3, seven more in alpha.4, four more in alpha.5, five more in alpha.6, twenty more in alpha.7, twenty-three more in alpha.8); SHA256SUMS.txt covers every file in the
   package, and Verify-Package.ps1 rejects any file it does not list.
 - compose.yaml now forwards DIAGNOSTIC_RETENTION_PER_AP, which the runbook names.
 

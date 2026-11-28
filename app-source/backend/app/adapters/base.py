@@ -40,6 +40,12 @@ class SettingsFailed(AdapterError):
     retryable = False
 
 
+class FirmwareFailed(SettingsFailed):
+    """A firmware upgrade did not end with every AP on the new version. The job's result says, per access point, what happened. Never retried."""
+
+    code = "firmware_failed"
+
+
 class UnsupportedDevice(AdapterError):
     code = "unsupported_device"
 

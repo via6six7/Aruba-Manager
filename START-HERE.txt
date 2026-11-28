@@ -1,4 +1,4 @@
-ARUBA STANDALONE MANAGER INSTALLER v0.1.5.2-alpha.7
+ARUBA STANDALONE MANAGER INSTALLER v0.1.5.2-alpha.8
 PRODUCTION-CANDIDATE ALPHA
 
 1. Delete or rename every previously extracted installer folder.
@@ -30,14 +30,14 @@ set inside the application containers, so AP-management traffic stays direct.
 Required destinations: archive.ubuntu.com, security.ubuntu.com, download.docker.com,
 cgr.dev, pypi.org, files.pythonhosted.org.
 
-THIS RELEASE (v0.1.5.2-alpha.7)
+THIS RELEASE (v0.1.5.2-alpha.8)
 - Adds scheduled backups with change history and off-host copies, Diagnostics (health findings and support bundles),
   Sites & Maps (floor plans and a predicted heat map), read-only Security / Network Services / Guests & Clients pages
   with live readings from the AP, and a searchable Help & CLI guide. Keeps the v0.1.5.1-alpha.2 freeze fix.
 - The installer is unchanged except for its version label and rebuilt binaries. The application release number stays 0.1.4.5.
 - FIRST THINGS TO TRY on the new VM (details in ACCEPTANCE-CHECKLIST.md): add and trust your AP, take a backup, open
   Diagnostics, press "Refresh from AP" on Guests & Clients, and open "Help & CLI guide".
-- NEW IN THIS PACKAGE (alpha.7): Network Services can now EDIT settings (NTP, syslog, proxy, SNMP, time zone, banner, AP name, LEDs, Telnet) with a preview, one guarded transaction, a read-back, a rollback and Undo; Wireless Profiles gain WPA3, Enhanced Open and five more options; a read-only Clusters page. Before it (alpha.6): Add site takes the floor plan in one step, Guests & Clients opens on charts and client cards, every wireless option has a one-line explanation, and Access Points has an SSH action. Before it (alpha.5): a WPA2-Enterprise profile that names an authentication server the AP does not have is now refused before anything is written, and
+- NEW IN THIS PACKAGE (alpha.8): a Firmware page with an image library (keep several images, choose which one each AP gets) and upgrades with a class check, a canary and verification; the APs download the image from a small new service on the VM (TCP 8089, your AP networks only; the installer opens it). The upgrade itself has NOT been run on a real AP yet: try it on one lab AP you can reach. Before it (alpha.7): Network Services can now EDIT settings (NTP, syslog, proxy, SNMP, time zone, banner, AP name, LEDs, Telnet) with a preview, one guarded transaction, a read-back, a rollback and Undo; Wireless Profiles gain WPA3, Enhanced Open and five more options; a read-only Clusters page. Before it (alpha.6): Add site takes the floor plan in one step, Guests & Clients opens on charts and client cards, every wireless option has a one-line explanation, and Access Points has an SSH action. Before it (alpha.5): a WPA2-Enterprise profile that names an authentication server the AP does not have is now refused before anything is written, and
   administrators can show a stored device password (Credentials, Show password; audited). Before it: factory-default APs can be set up from the trust dialog, and an AP-325 on AOS 10.4.1.10 or 10.4.1.9 that is not set up
   in Central can now be changed from here (tested on one real AP of each release); the AP-315 is not covered yet.
 - SINCE v0.1.5.2-alpha.2: SSH connections to port 22 could never be trusted (the approved host key was pinned in a form asyncssh

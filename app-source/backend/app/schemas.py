@@ -711,6 +711,31 @@ class SettingsChangeRequest(BaseModel):
     acknowledge: bool = False
 
 
+class FirmwareImageOut(APIModel):
+    id: str
+    filename: str
+    ap_class: str
+    version: str
+    build: str | None
+    size_bytes: int
+    sha256: str
+    notes: str | None
+    uploaded_by: str | None
+    created_at: datetime
+
+
+class FirmwareImageUpdate(BaseModel):
+    ap_class: str | None = Field(default=None, max_length=32)
+    version: str | None = Field(default=None, max_length=32)
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class FirmwareUpgradeRequest(BaseModel):
+    image_id: str = Field(min_length=36, max_length=36)
+    ap_ids: list[str] = Field(min_length=1, max_length=20)
+    acknowledge: bool = False
+
+
 class DiagnosticExportRequest(BaseModel):
     mode: Literal["masked", "raw"] = "masked"
 

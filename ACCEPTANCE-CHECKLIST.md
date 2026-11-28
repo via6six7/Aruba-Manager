@@ -166,7 +166,7 @@
 - [ ] The first full deployment reaches `/readyz` and presents the generated application credentials.
 - [ ] Record total elapsed time, VM CPU/RAM, Proxmox storage type, and WAN throughput for Beta sizing.
 
-## v0.1.5.2-alpha.7 feature acceptance (manual, on a real VM with a real AP)
+## v0.1.5.2-alpha.8 feature acceptance (manual, on a real VM with a real AP)
 
 Run these after the install reaches `/readyz` and the GUI loads. Everything below was tested against fixtures, imitation CLI
 servers and a real PostgreSQL stack, but not against a real access point except where a real capture was used.
@@ -193,5 +193,10 @@ servers and a real PostgreSQL stack, but not against a real access point except 
 - [ ] SNMP: add a community, a v2c trap host and an SNMPv3 user; confirm the page shows counts and names but never a community; confirm the audit log and the Jobs page show no secret.
 - [ ] Wireless Profiles: create a WPA3-Personal profile with MAC authentication, deploy it to one AP, confirm `opmode wpa3-sae-aes` and the options on the AP, then deploy Enhanced Open, then remove it. Report any AP that stores something other than what was asked for.
 - [ ] Clusters: press Read all access points and compare the grouping with `show aps` on the conductor.
+- [ ] Firmware (needs an image for your AP class from Aruba / HPE): on Firmware upload it, check the class and version were read from the file name, and see its SHA-256. Upload the same file again and confirm it is refused as a duplicate.
+- [ ] Firmware: press Refresh readings and confirm each AP shows the running version and class it prints for `show image version`. Choose ONE lab AP you can reach physically, press Upgrade, read the checks, tick the confirmation, and watch the "fetched X of Y" count. Record how the AP behaved (did the session stay open, how long the download and reboot took, what `show upgrade info` said) and what the job reported: **this is the first real run of the upgrade path.**
+- [ ] Firmware: confirm the AP reports the new version in `show image version` afterwards, that its other partition holds the old one, and that nothing was changed in its configuration (compare the pre-upgrade and post-upgrade backups on the Backups page).
+- [ ] Firmware: try an image for another class (it must be refused with both classes named) and the version the AP already runs (refused).
+- [ ] Firmware: from a machine that is not on an AP network, open http://<VM>:8089/ and confirm it does not answer (the port is open to the AP networks only); from an AP network `/healthz` answers `ok` and every other path is 404.
 - [ ] Record anything that looked wrong, with the page, the AP model and firmware.
 

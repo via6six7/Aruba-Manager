@@ -282,3 +282,13 @@ def test_a_failed_job_is_never_retried(lab):
     db.expire_all()
     done = db.get(Job, job.id)
     assert done.status == "failed" and done.error_code == "settings_failed" and done.finished_at is not None
+
+
+def test_a_failed_settings_change_does_not_mark_the_ap_as_in_error(lab):
+    db, make, fakes = lab
+    ap = make("10.70.12.1", FakeSettingsAP(ignore=("ntp-server",)))
+    job = queue(db, "ntp", [ap], {"server": "pool.ntp.org"})
+    assert isinstance(run(db, job), SettingsFailed)
+    db.expire_all()
+    row = db.get(AccessPoint, ap.id)
+    assert row.status == "online" and not row.last_error                       # the job failed; the AP is fine and says nothing is wrong with it

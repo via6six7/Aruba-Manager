@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.adapters.aruba_instant import ArubaInstantRestAdapter, ArubaInstantSSHAdapter
-from app.adapters.base import AdapterError, CollectSpec, DeviceIdentityMismatch, DeviceProtocolError, SettingsFailed
+from app.adapters.base import AdapterError, CollectSpec, DeviceAuthenticationError, DeviceIdentityMismatch, DeviceProtocolError, FirmwareFailed, SettingsFailed
 from app.adapters.parsers import get_ssid_profile, parse_wlans
 from app.adapters.rest import probe_rest_identity
 from app.adapters.ssh import factory_first_login, probe_ssh_identity, run_ssh_commands
@@ -21,6 +21,7 @@ from app.models import (
     CredentialProfile,
     Deployment,
     DeploymentTarget,
+    FirmwareImage,
     Job,
     ManagedSSIDAssignment,
     new_id,
@@ -33,6 +34,8 @@ from app.platforms import (
 )
 from app.services.audit import record_event
 from app.services import ap_settings
+from app.services import firmware_library as fwlib
+from app.services.firmware import compare_versions, parse_image_version, parse_upgrade_info
 from app.services.backups import create_backup, decrypt_backup, enforce_retention
 from app.services.backup_history import get_policy, run_scheduler_tick
 from app.services.diagnostic_bundles import enforce_bundle_retention, store_bundle
@@ -107,8 +110,22 @@ def recover_stale_jobs(
             )
         )
         for job in jobs:
+            firmware = job.job_type == "firmware_upgrade"
+            if firmware and current - job.started_at < timedelta(minutes=settings.firmware_upgrade_timeout_minutes + 15):
+                continue          # an upgrade legitimately runs for a long time: only give up on it well after its own time limit
             recovered += 1
             ap = db.get(AccessPoint, job.access_point_id) if job.access_point_id else None
+            if firmware:
+                # NEVER requeued: sending an upgrade twice is not safe. The AP's real state must be read before anyone tries again.
+                job.status = "failed"
+                job.finished_at = current
+                job.error_code = "worker_interrupted"
+                job.error_message = "the worker stopped during a firmware upgrade; the AP's state is unknown: read its image (Refresh) before trying again"
+                if ap:
+                    ap.last_error = job.error_message
+                record_event(db, action="job.stale_recovered", actor_user_id=None, object_type="job", object_id=job.id, success=False,
+                             details={"outcome": "failed", "attempts": job.attempts, "job_type": job.job_type})
+                continue
             if job.attempts < attempts_limit:
                 job.status = "queued"
                 job.not_before = current
@@ -389,11 +406,12 @@ def _discover_job(db: Session, job: Job) -> dict:
 _OBSERVE_SPECS = (
     CollectSpec("show summary", 30.0, 2 * 1024 * 1024),
     CollectSpec("show clients", 30.0, 4 * 1024 * 1024),
+    CollectSpec("show image version", 30.0, 64 * 1024),
 )
 
 
 def _observe_job(db: Session, job: Job) -> dict:
-    """Read `show summary` and `show clients` from one AP and keep the newest reading (read-only).
+    """Read `show summary`, `show clients` and `show image version` from one AP and keep the newest reading (read-only).
 
     A command the AP refuses is recorded rather than hidden: the clients reading then says so and keeps the AP's words.
     The job fails only when neither command produced output.
@@ -416,6 +434,12 @@ def _observe_job(db: Session, job: Job) -> dict:
         facts = parse_summary_facts(usable["show summary"]["output"])
         store_observation(db, ap, "summary", facts, now)
         result["summary_pairs"] = len(facts["pairs"])
+    image = usable.get("show image version")
+    if image is not None:
+        parsed = parse_image_version(image["output"])
+        if parsed["primary"] is not None or parsed["classes"]:
+            store_observation(db, ap, "image", parsed, now)
+            result["image_version"] = (parsed["primary"] or {}).get("version")
     clients = sections.get("show clients")
     if clients is not None:
         if clients["status"] in {"ok", "truncated"}:
@@ -1602,6 +1626,136 @@ def _settings_job(db: Session, job: Job) -> dict:
         raise SettingsFailed(f"{bad.get('ap_name') or bad['ap_id']}: {bad['status'].replace('_', ' ')}: {bad.get('message') or 'see the job result'}"[:600])
     return job.result
 
+
+_FIRMWARE_OK = {"upgraded"}
+
+
+def _image_summary(parsed: dict | None) -> dict | None:
+    if not parsed or not parsed.get("primary"):
+        return None
+    return {"primary": parsed["primary"], "backup": parsed.get("backup"), "classes": parsed.get("classes", [])}
+
+
+def _firmware_one(db: Session, job: Job, spec: dict, *, image, box: CryptoBox) -> dict:
+    """Upgrade one AP: checks against the AP itself, a backup, a one-time download token, `upgrade-image <url>`, then wait until the AP reports the new version.
+
+    Never rolls back on its own (the AP keeps its previous image in the other partition, and what to do is a person's call), never retries, and always revokes the token.
+    """
+    out: dict = {"ap_id": spec["ap_id"], "status": "failed", "message": None, "before": None, "after": None, "pre_backup_id": None, "post_backup_id": None,
+                 "checks": [], "start": None, "progress": None, "polls": 0}
+    ap = db.get(AccessPoint, spec["ap_id"])
+    if ap is None:
+        out["message"] = "the access point no longer exists"
+        return out
+    out.update(ap_name=ap.name, address=ap.address)
+    token = None
+    try:
+        from app.services.settings_jobs import eligibility
+        state = eligibility(ap)
+        if not state["writable"]:
+            out.update(status="blocked", message=state["reason"])
+            return out
+        profile = ap.credential_profile
+        adapter = _adapter(ap, profile, "ssh", decrypt_password(profile, box))
+        before = parse_image_version(adapter.read_image_info())
+        out["before"] = _image_summary(before)
+        server = fwlib.server_status()
+        from app.services.firmware import upgrade_checks
+        checks = upgrade_checks(image={"ap_class": image.ap_class, "version": image.version}, running=before, writable=True, writable_reason=None, online=True,
+                                has_backup=True, server_ready=server["ready"], server_reason=server["reason"])
+        out["checks"] = [{"code": c.code, "severity": c.severity, "text": c.text} for c in checks]
+        blockers = [c for c in checks if c.severity == "block"]
+        if blockers:
+            out.update(status="blocked", message="; ".join(c.text for c in blockers))
+            return out
+        if not before.get("primary"):
+            out.update(status="blocked", message="the AP did not report its running image, so nothing was sent")
+            return out
+        pre = _create_device_backup(db, ap=ap, protocol="ssh", configuration=adapter.backup(), reason="pre-upgrade", actor=job.requested_by)
+        out["pre_backup_id"] = pre.id
+        db.commit()
+        token = fwlib.create_token(image, ap.address)
+        out["start"] = adapter.start_upgrade(fwlib.download_url(token, image))
+        job.result = {**(job.result or {}), "current": out}
+        db.commit()
+        deadline = time.monotonic() + settings.firmware_upgrade_timeout_minutes * 60
+        unreachable = 0
+        while True:
+            time.sleep(settings.firmware_poll_seconds)
+            out["polls"] += 1
+            progress = fwlib.read_progress(token)
+            if progress:
+                out["progress"] = {"served_bytes": progress.get("served_to"), "size": progress.get("size"), "client": progress.get("client")}
+            try:
+                now_image = parse_image_version(adapter.read_image_info())
+            except (DeviceAuthenticationError, DeviceIdentityMismatch) as exc:
+                out["message"] = f"the AP answered but its login or SSH host key is no longer accepted ({exc.code}); re-trust it and read its image"
+                return out
+            except Exception:       # noqa: BLE001 - an AP that is rebooting is unreachable: keep waiting
+                unreachable += 1
+                now_image = None
+            if now_image and now_image.get("primary") and now_image["primary"].get("version") == image.version:
+                out["after"] = _image_summary(now_image)
+                break
+            if time.monotonic() > deadline:
+                try:
+                    info = parse_upgrade_info(adapter.read_upgrade_info())
+                    out["upgrade_info"] = {"rows": info["rows"][:4], "settings": {k: v for k, v in list(info["settings"].items())[:8]}}
+                except Exception:   # noqa: BLE001
+                    pass
+                out.update(status="timeout", message=f"the AP did not report {image.version} within {settings.firmware_upgrade_timeout_minutes} minutes "
+                           f"({out['polls']} readings, {unreachable} unreachable). Its state is unknown: read its image before doing anything else", after=_image_summary(now_image))
+                return out
+        post = _create_device_backup(db, ap=ap, protocol="ssh", configuration=adapter.backup(), reason="post-upgrade", actor=job.requested_by)
+        out["post_backup_id"] = post.id
+        ap.firmware_version = image.version
+        enqueue_job(db, job_type="discover", access_point_id=ap.id, requested_by=job.requested_by, payload={"trigger": "firmware-upgrade", "protocol": "ssh"})
+        db.commit()
+        out["status"] = "upgraded"
+        return out
+    except Exception as exc:        # noqa: BLE001
+        db.rollback()
+        out["message"] = _safe_error(exc)
+        return out
+    finally:
+        if token:
+            fwlib.revoke_token(token)
+
+
+def _firmware_job(db: Session, job: Job) -> dict:
+    """Upgrade one or more APs to one image, one AP at a time, the first being the canary; the first that does not end on the new version stops the batch."""
+    payload = dict(job.payload or {})
+    image = db.get(FirmwareImage, payload.get("image_id"))
+    if image is None:
+        raise DeviceProtocolError("the firmware image is no longer in the library")
+    if not fwlib.image_path(image).exists():
+        raise DeviceProtocolError("the firmware image file is missing from the firmware volume")
+    box = CryptoBox()
+    results: list[dict] = []
+    halted = False
+    for position, spec in enumerate(payload.get("targets") or []):
+        spec = spec if isinstance(spec, dict) else {"ap_id": spec}
+        if halted:
+            results.append({"ap_id": spec["ap_id"], "status": "skipped", "message": "not attempted: an earlier AP did not end on the new version", "checks": []})
+        else:
+            outcome = _firmware_one(db, job, spec, image=image, box=box)
+            outcome["canary"] = position == 0 and len(payload["targets"]) > 1
+            results.append(outcome)
+            record_event(db, action="ap.firmware_upgrade", actor_user_id=job.requested_by, object_type="access_point", object_id=spec["ap_id"],
+                         success=outcome["status"] in _FIRMWARE_OK,
+                         details={"status": outcome["status"], "image": image.filename, "version": image.version, "sha256": image.sha256,
+                                  "before": (outcome.get("before") or {}).get("primary", {}).get("version") if outcome.get("before") else None, "job_id": job.id})
+            halted = outcome["status"] not in _FIRMWARE_OK
+        job.result = {"image": {"id": image.id, "filename": image.filename, "version": image.version}, "targets": results, "done": False}
+        db.commit()
+    ok = all(r["status"] in _FIRMWARE_OK for r in results)
+    job.result = {"image": {"id": image.id, "filename": image.filename, "version": image.version}, "targets": results, "done": True, "ok": ok}
+    db.commit()
+    if not ok:
+        bad = next(r for r in results if r["status"] not in _FIRMWARE_OK and r["status"] != "skipped")
+        raise FirmwareFailed(f"{bad.get('ap_name') or bad['ap_id']}: {bad['status']}: {bad.get('message') or 'see the job result'}"[:600])
+    return job.result
+
 _HANDLERS: dict[str, Callable[[Session, Job], dict]] = {
     "probe": _probe_job,
     "discover": _discover_job,
@@ -1610,6 +1764,7 @@ _HANDLERS: dict[str, Callable[[Session, Job], dict]] = {
     "observe": _observe_job,
     "factory_setup": _factory_setup_job,
     "settings_apply": _settings_job,
+    "firmware_upgrade": _firmware_job,
     "export_probe": _export_probe_job,
     "export_test": _export_test_job,
 }
@@ -1654,7 +1809,8 @@ def finish_failure(db: Session, job_id: str, exc: Exception) -> None:
         retryable = True
     error_code = exc.code if isinstance(exc, AdapterError) else "internal_error"
     message = _safe_error(exc)
-    ap = db.get(AccessPoint, job.access_point_id) if job.access_point_id else None
+    # A settings or firmware batch reports what happened to each AP in its own result; the AP itself is not 'in error' because a change was refused or rolled back.
+    ap = db.get(AccessPoint, job.access_point_id) if job.access_point_id and not isinstance(exc, SettingsFailed) else None
 
     if retryable and job.attempts < settings.worker_max_attempts:
         delay = min(60, 5 * (2 ** max(0, job.attempts - 1)))

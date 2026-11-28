@@ -1605,6 +1605,13 @@ func TestBootstrapAvoidsPersistentFirewallPackageConflict(t *testing.T) {
 		"iptables -w 5 -C DOCKER-USER -j ARUBA-MANAGER",
 		"--ctorigdstport \"$https_port\" -s \"$admin_cidr\" -j ACCEPT",
 		"--ctorigdstport \"$https_port\" -j DROP",
+		// Firmware download: the APs connect TO the VM on one port, open to the AP networks only, in both the host firewall and Docker's chain.
+		"ufw allow from \"$ap_cidr\" to any port \"$fw_port\" proto tcp comment 'Aruba Manager firmware download'",
+		"--ctorigdstport \"$fw_port\" -j DROP",
+		"-A ARUBA-MANAGER -p tcp -m conntrack --ctorigdstport \"\\$fw_port\" -s \"\\$ap_cidr\" -j ACCEPT",
+		"'FW_BIND_ADDRESS':sys.argv[2]",
+		"'FIRMWARE_PUBLIC_HOST':sys.argv[2]",
+		"The GUI port must differ from the firmware port",
 	} {
 		if !strings.Contains(script, required) {
 			t.Fatalf("guest bootstrap missing firewall/package regression marker %q", required)

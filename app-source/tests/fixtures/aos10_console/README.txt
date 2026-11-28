@@ -45,3 +45,7 @@ Batch 6 (2026-11-22, AP-325, AOS 10.4.1.9): SSID with WPA3 and optional options.
 dynamic-multicast-optimization, deny-intra-vlan-traffic, inactivity-timeout 900, max-authentication-failures 5.  All stored as written; an option
 that is off is simply not printed.  Removal: "no mac-authentication", "no advertise-ap-name", "no dynamic-multicast-optimization",
 "no deny-intra-vlan-traffic", "no inactivity-timeout" all worked; "no max-authentication-failures" is "% Parse error" (not used by the manager).
+
+Batch 7 (2026-11-22, AP-325, AOS 10.4.1.9, read-only): the image and upgrade commands.  show_image_version.txt, show_upgrade_info.txt (MAC and IP replaced) and
+show_upgrade_image_help.txt are what the AP printed.  `upgrade-image <url>` takes "ftp/tftp/http URL syntax" (the AP fetches the image; https is not listed).  No
+upgrade was started: an image for this AP class (Hercules) was not available, so the upgrade path is NOT validated on hardware.

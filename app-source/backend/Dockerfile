@@ -25,6 +25,10 @@ RUN --mount=type=secret,id=build_ca,required=false \
     && find /venv -type d -name __pycache__ -prune -exec rm -rf '{}' + \
     && rm -f /tmp/build-ca-bundle.pem
 
+# Directories that become named volumes (firmware images, one-time download tokens). They are created here, owned by the application user, because the
+# runtime image has no shell and a new named volume copies the ownership of the directory it is mounted over.
+RUN mkdir -p /out/data/firmware/images /out/data/fw-tokens && chown -R 65532:65532 /out/data
+
 FROM ${PYTHON_RUNTIME_IMAGE} AS runtime
 ARG APP_VERSION
 LABEL org.opencontainers.image.title="Aruba Standalone Manager application" \
@@ -38,6 +42,7 @@ ENV PATH="/venv/bin:${PATH}" \
     PYTHONHASHSEED=random
 WORKDIR /app
 COPY --from=builder --chown=65532:65532 /venv /venv
+COPY --from=builder --chown=65532:65532 /out/data /data
 COPY --chown=65532:65532 app /app/app
 COPY --chown=65532:65532 alembic /app/alembic
 COPY --chown=65532:65532 alembic.ini /app/alembic.ini

@@ -1,8 +1,24 @@
 # Changelog
 
-## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.7, 2026-11-22)
+## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.8, 2026-11-22)
 
-The application release number stays 0.1.4.5 because the packaged installer binaries pin it; the package version changes. Migrations `0004_backups`, `0005_diagnostics`, `0006_sites`, `0007_observations`, `0008_factory_setup`, `0009_settings_apply` and `0010_wireless_options` add the schema.
+The application release number stays 0.1.4.5 because the packaged installer binaries pin it; the package version changes. Migrations `0004_backups`, `0005_diagnostics`, `0006_sites`, `0007_observations`, `0008_factory_setup`, `0009_settings_apply`, `0010_wireless_options` and `0011_firmware` add the schema.
+
+### Changed since v0.1.5.2-alpha.7 (wish-list item: AP firmware images, several to choose from, and upgrades)
+
+- **Added: a firmware image library and per-AP upgrades** (Firmware page, `/api/v1/firmware*`, migration `0011`). Upload as many images as you like; each is streamed to its own volume with
+  its SHA-256 (the request body is passed through by `MaxBodySizeMiddleware` without being buffered and cut off at the limit; a duplicate is refused; free space and total size are
+  checked). Choose which image each access point gets. An upgrade reads the AP live, refuses a class that does not match or the version it already runs (a downgrade needs confirmation),
+  backs up, sends `upgrade-image <address>`, waits for the AP to report the new version (tolerating the reboot) and verifies it. Canary first, first failure stops the batch, never retried,
+  never rolled back automatically; a stuck upgrade job is failed, not requeued, by stale-job recovery.
+- **Added: the firmware server** (`fwserver` compose service, `app/fwserver.py`): the AP downloads the image itself (`upgrade-image ?` on a real AP-325 says ftp/tftp/http, so it is plain
+  HTTP). It serves exactly `/fw/<one-time token>/<name>` to clients inside `AP_ALLOWED_CIDRS`, names the file by the token (never a path from the request), supports Range, records
+  progress, mounts the images read-only and has no database or secrets. The installer opens TCP 8089 from the AP networks only (host firewall and Docker's `ARUBA-MANAGER` chain), sets
+  `FW_BIND_ADDRESS`, `FW_PORT` and `FIRMWARE_PUBLIC_HOST` in `.env`, and refuses a GUI port equal to the firmware port; `preflight.sh` validates `FW_BIND_ADDRESS` and `FW_PORT`.
+- The observe job (Refresh) now also reads `show image version`, stored as the `image` reading, so the Firmware page shows each AP's running and backup version and class.
+- **NOT validated on hardware: the upgrade itself.** Read from a real AP-325 (AOS 10.4.1.9): `upgrade-image ?`, `show image version`, `show upgrade info`. No image for the AP's class was
+  available, so no upgrade was started. The flow is tested against an imitation AP that really downloads from the real server. The page and the confirmation say this.
+- Help: 4 new entries (firmware guide, `upgrade-image`, `show image version / show upgrade info`, a troubleshooter); the what-runs guide lists the new readings.
 
 ### Changed since v0.1.5.2-alpha.6 (wish-list item: edit the settings of an AP, WPA3, clusters)
 

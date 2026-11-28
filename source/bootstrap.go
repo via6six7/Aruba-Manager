@@ -468,6 +468,8 @@ instance_id_from_cfg="$(jq -r '.instance_id' "$cfg")"
 [[ "$instance_id_from_cfg" == "$instance_id" ]] || { echo "Bootstrap instance ID mismatch"; exit 1; }
 bootstrap_password="$(jq -r '.bootstrap_password' "$cfg")"
 ap_cidrs="$(jq -r '.ap_allowed_cidrs | join(",")' "$cfg")"
+fw_port=8089
+[[ "$fw_port" != "$https_port" ]] || { echo "The GUI port must differ from the firmware port ($fw_port)" >&2; exit 1; }
 prebuilt_images_sha256="$(jq -r '.prebuilt_images_sha256 // empty' "$cfg")"
 prebuilt_images_size="$(jq -r '.prebuilt_images_size // 0' "$cfg")"
 if [[ -n "$prebuilt_images_sha256" ]]; then
@@ -491,6 +493,11 @@ ufw default allow outgoing
 ufw allow from "$admin_cidr" to any port 22 proto tcp comment 'Aruba Manager SSH'
 ufw allow from "$admin_cidr" to any port "$https_port" proto tcp comment 'Aruba Manager GUI'
 ufw allow from "$admin_cidr" to any port "$status_port" proto tcp comment 'Aruba bootstrap status'
+# The access points download firmware from this VM (the only connection they make TO it): the firmware port is open to the AP networks only.
+IFS=',' read -r -a ap_cidr_list <<<"$ap_cidrs"
+for ap_cidr in "${ap_cidr_list[@]}"; do
+  ufw allow from "$ap_cidr" to any port "$fw_port" proto tcp comment 'Aruba Manager firmware download'
+done
 ufw --force enable
 
 status docker_repository "Configuring Docker's signed Ubuntu repository"
@@ -560,7 +567,7 @@ if (( ca_count > 0 )); then
   install -m 0600 "$corporate_ca_bundle" secrets/build_ca.pem
 fi
 
-python3 - "$app_hostname" "$app_ip" "$https_port" "$ap_cidrs" "$admin_user" "$instance_id" <<'PYENV'
+python3 - "$app_hostname" "$app_ip" "$https_port" "$ap_cidrs" "$admin_user" "$instance_id" "$fw_port" <<'PYENV'
 from pathlib import Path
 import sys
 path=Path('/opt/aruba-manager/.env')
@@ -572,6 +579,9 @@ values={
  'AP_ALLOWED_CIDRS':sys.argv[4],
  'BOOTSTRAP_ADMIN_USERNAME':sys.argv[5],
  'APPLIANCE_INSTANCE_ID':sys.argv[6],
+ 'FW_BIND_ADDRESS':sys.argv[2],
+ 'FW_PORT':sys.argv[7],
+ 'FIRMWARE_PUBLIC_HOST':sys.argv[2],
  'ALLOW_WILDCARD_BIND':'false',
  'ALLOW_BROAD_AP_CIDRS':'false',
  'ALLOW_PUBLIC_AP_CIDRS':'false',
@@ -624,6 +634,8 @@ cat >/usr/local/sbin/aruba-manager-firewall <<FIREWALL
 set -Eeuo pipefail
 admin_cidr='$admin_cidr'
 https_port='$https_port'
+fw_port='$fw_port'
+ap_cidrs='$ap_cidrs'
 for attempt in \$(seq 1 30); do
   if iptables -w 5 -nL DOCKER-USER >/dev/null 2>&1; then
     break
@@ -636,6 +648,11 @@ iptables -w 5 -F ARUBA-MANAGER
 iptables -w 5 -A ARUBA-MANAGER -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 iptables -w 5 -A ARUBA-MANAGER -p tcp -m conntrack --ctorigdstport "\$https_port" -s "\$admin_cidr" -j ACCEPT
 iptables -w 5 -A ARUBA-MANAGER -p tcp -m conntrack --ctorigdstport "\$https_port" -j DROP
+IFS=',' read -r -a ap_cidr_list <<<"\$ap_cidrs"
+for ap_cidr in "\${ap_cidr_list[@]}"; do
+  iptables -w 5 -A ARUBA-MANAGER -p tcp -m conntrack --ctorigdstport "\$fw_port" -s "\$ap_cidr" -j ACCEPT
+done
+iptables -w 5 -A ARUBA-MANAGER -p tcp -m conntrack --ctorigdstport "\$fw_port" -j DROP
 iptables -w 5 -C DOCKER-USER -j ARUBA-MANAGER 2>/dev/null || \
   iptables -w 5 -I DOCKER-USER 1 -j ARUBA-MANAGER
 FIREWALL
@@ -687,6 +704,7 @@ systemctl is-active --quiet aruba-manager-firewall.service
 iptables -w 5 -C DOCKER-USER -j ARUBA-MANAGER
 iptables -w 5 -C ARUBA-MANAGER -p tcp -m conntrack --ctorigdstport "$https_port" -s "$admin_cidr" -j ACCEPT
 iptables -w 5 -C ARUBA-MANAGER -p tcp -m conntrack --ctorigdstport "$https_port" -j DROP
+iptables -w 5 -C ARUBA-MANAGER -p tcp -m conntrack --ctorigdstport "$fw_port" -j DROP
 
 status services "Starting PostgreSQL and waiting for database readiness"
 run_with_heartbeat "PostgreSQL container creation and startup" 12m \

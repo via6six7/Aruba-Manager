@@ -178,7 +178,7 @@ def test_observe_job_stores_summary_facts_and_clients_and_replaces_them_next_tim
     ap = make_ap(isolated_db, credential)
     device = FakeDevice([section("show summary", output=AOS10), section("show clients", output=render("3 Clients", CLIENT_HEADERS, CLIENT_ROWS))])
     result = run_observe(isolated_db, monkeypatch, device, ap.id)
-    assert device.calls == [["show summary", "show clients"]] and result["clients"] == 3 and result["clients_parsed"] is True and result["summary_pairs"] > 50
+    assert device.calls == [["show summary", "show clients", "show image version"]] and result["clients"] == 3 and result["clients_parsed"] is True and result["summary_pairs"] > 50
     seen = load_observations(isolated_db, ap.id)
     assert set(seen) == {"summary", "clients"} and seen["clients"]["rows"][0]["mac"] == "aa:bb:cc:00:00:01"
     assert "0000000000000000" not in json.dumps(seen["summary"], default=str)

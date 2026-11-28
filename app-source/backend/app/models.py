@@ -494,7 +494,7 @@ class ApObservation(Base):
     __tablename__ = "ap_observations"
     __table_args__ = (
         UniqueConstraint("access_point_id", "kind", name="uq_ap_observations_ap_kind"),
-        CheckConstraint("kind IN ('summary','clients')", name="ck_ap_observations_kind"),
+        CheckConstraint("kind IN ('summary','clients','image')", name="ck_ap_observations_kind"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -504,12 +504,35 @@ class ApObservation(Base):
     data: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
 
 
+class FirmwareImage(Base):
+    """One firmware image in the library. The bytes are on the firmware volume as <id>.bin; the SHA-256 is of those bytes, taken while they were being
+    received. The class and version are what the uploader (or the file name) said: the AP checks the image's own signature, the manager checks the
+    class against what the AP reports before an upgrade."""
+
+    __tablename__ = "firmware_images"
+    __table_args__ = (
+        UniqueConstraint("sha256", name="uq_firmware_images_sha256"),
+        CheckConstraint("size_bytes > 0", name="ck_firmware_images_size"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    filename: Mapped[str] = mapped_column(String(128), nullable=False)
+    ap_class: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(32), nullable=False)
+    build: Mapped[str | None] = mapped_column(String(16))
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text)
+    uploaded_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
 class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (
         CheckConstraint(
             "job_type IN ('probe','discover','backup','deploy','rollback_deployment','export_probe','export_test',"
-            "'diagnostics','observe','factory_setup','settings_apply')",
+            "'diagnostics','observe','factory_setup','settings_apply','firmware_upgrade')",
             name="ck_jobs_type",
         ),
         CheckConstraint("status IN ('queued','running','succeeded','failed')", name="ck_jobs_status"),
