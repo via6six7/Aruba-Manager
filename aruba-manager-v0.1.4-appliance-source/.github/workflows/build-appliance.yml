@@ -1,0 +1,78 @@
+name: build-signed-qcow2-appliance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aruba-manager-appliance-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build signed v0.1.4 appliance
+    runs-on: [self-hosted, linux, x64, aruba-appliance-builder]
+    environment: appliance-signing
+    timeout-minutes: 180
+    steps:
+      - name: Check out reviewed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify source and deployer tests
+        run: ./tests/run-tests.sh
+
+      - name: Materialize signing credentials in tmpfs
+        env:
+          SIGNING_KEY_PEM_B64: ${{ secrets.SIGNING_KEY_PEM_B64 }}
+          SIGNING_CERT_PEM_B64: ${{ secrets.SIGNING_CERT_PEM_B64 }}
+          TRUSTED_SIGNING_CERTIFICATE_SHA256: ${{ secrets.TRUSTED_SIGNING_CERTIFICATE_SHA256 }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 /dev/shm/aruba-manager-signing
+          printf '%s' "$SIGNING_KEY_PEM_B64" | base64 --decode > /dev/shm/aruba-manager-signing/key.pem
+          printf '%s' "$SIGNING_CERT_PEM_B64" | base64 --decode > /dev/shm/aruba-manager-signing/cert.pem
+          chmod 600 /dev/shm/aruba-manager-signing/key.pem
+          chmod 644 /dev/shm/aruba-manager-signing/cert.pem
+          openssl x509 -in /dev/shm/aruba-manager-signing/cert.pem -noout -subject -issuer -dates
+          expected="$(printf '%s' "$TRUSTED_SIGNING_CERTIFICATE_SHA256" | tr -d '[:space:]:' | tr 'A-F' 'a-f')"
+          actual="$(openssl x509 -in /dev/shm/aruba-manager-signing/cert.pem -outform DER | sha256sum | awk '{print $1}')"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo 'trusted signing certificate pin secret is invalid' >&2; exit 1; }
+          [[ "$actual" == "$expected" ]] || { echo 'signing certificate does not match the protected out-of-band pin' >&2; exit 1; }
+
+      - name: Build, scan, and sign QCOW2
+        run: |
+          set -euo pipefail
+          sudo ./appliance/build-appliance.sh \
+            --private-key /dev/shm/aruba-manager-signing/key.pem \
+            --certificate /dev/shm/aruba-manager-signing/cert.pem
+
+      - name: Verify signed release with out-of-band pin
+        env:
+          TRUSTED_SIGNING_CERTIFICATE_SHA256: ${{ secrets.TRUSTED_SIGNING_CERTIFICATE_SHA256 }}
+        run: |
+          set -euo pipefail
+          pin="$(printf '%s' "$TRUSTED_SIGNING_CERTIFICATE_SHA256" | tr -d '[:space:]:' | tr 'A-F' 'a-f')"
+          ./signing/verify-release.sh build/release --trusted-certificate-sha256 "$pin"
+          printf 'Release signing certificate SHA-256: %s\n' "$pin"
+
+      - name: Package deployer bundle
+        env:
+          ARUBA_RELEASE_CERT_SHA256: ${{ secrets.TRUSTED_SIGNING_CERTIFICATE_SHA256 }}
+        run: ./packaging/create-deployment-bundle.sh build/release build/artifacts
+
+      - name: Remove signing credentials
+        if: always()
+        run: sudo rm -rf /dev/shm/aruba-manager-signing
+
+      - name: Upload signed release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: aruba-manager-v0.1.4-signed-appliance
+          path: build/artifacts/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "catalog_version": "operator-YYYY.MM.DD.1",
+  "generated_at": "YYYY-MM-DD",
+  "description": "Reviewed operator overlay for newly supported Aruba AP platforms or Instant firmware ranges.",
+  "models": [
+    {
+      "model": "AP-999",
+      "series": "999",
+      "family": "9xx",
+      "instant_min": "8.99.0.0",
+      "instant_max": "8.99.0.x",
+      "wifi_generation": "Future",
+      "wlan_bands": ["2.4", "5"],
+      "form_factor": "indoor",
+      "management_modes": ["instant8"],
+      "common_wlan_profile": false,
+      "bridge_bands": [],
+      "notes": [
+        "Example only. Do not enable writes until the common WLAN transaction is validated against representative hardware and firmware."
+      ]
+    }
+  ]
+}

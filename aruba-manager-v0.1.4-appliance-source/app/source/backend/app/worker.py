@@ -1,0 +1,1284 @@
+from __future__ import annotations
+
+import logging
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Callable
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, joinedload
+
+from app.adapters.aruba_instant import ArubaInstantRestAdapter, ArubaInstantSSHAdapter
+from app.adapters.base import AdapterError, DeviceIdentityMismatch, DeviceProtocolError
+from app.adapters.parsers import get_ssid_profile, parse_wlans
+from app.adapters.rest import probe_rest_identity
+from app.adapters.ssh import probe_ssh_identity
+from app.crypto import CryptoBox
+from app.database import SessionLocal
+from app.models import (
+    AccessPoint,
+    CredentialProfile,
+    Deployment,
+    DeploymentTarget,
+    Job,
+    ManagedSSIDAssignment,
+    new_id,
+)
+from app.platforms import (
+    apply_assessment_to_access_point,
+    assess_platform,
+    profile_compatibility,
+)
+from app.services.audit import record_event
+from app.services.backups import create_backup, enforce_retention
+from app.services.credentials import decrypt_password
+from app.services.jobs import enqueue_job
+from app.settings import get_settings
+from app.wlan import state_hash, verify_profile_state
+
+
+logging.basicConfig(
+    level=getattr(logging, get_settings().log_level.upper(), logging.INFO),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger("aruba-manager-worker")
+settings = get_settings()
+
+
+def claim_job(db: Session) -> Job | None:
+    now = datetime.now(timezone.utc)
+    with db.begin():
+        job = db.scalar(
+            select(Job)
+            .where(Job.status == "queued", Job.not_before <= now)
+            .order_by(Job.created_at.asc())
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+        if job:
+            job.status = "running"
+            job.started_at = now
+            job.attempts += 1
+    return job
+
+
+def recover_stale_jobs(
+    db: Session,
+    *,
+    now: datetime | None = None,
+    stale_minutes: int | None = None,
+    max_attempts: int | None = None,
+) -> int:
+    """Recover work left in ``running`` after a worker interruption.
+
+    Read-only jobs can simply run again. Deployment jobs persist each target's
+    stage before and after a device mutation, so their handler first reconciles
+    any interrupted target against live configuration and either completes it
+    or rolls it back before processing another target.
+    """
+
+    current = now or datetime.now(timezone.utc)
+    stale_after = stale_minutes if stale_minutes is not None else settings.worker_stale_minutes
+    attempts_limit = max_attempts if max_attempts is not None else settings.worker_max_attempts
+    cutoff = current - timedelta(minutes=stale_after)
+    recovered = 0
+    with db.begin():
+        jobs = list(
+            db.scalars(
+                select(Job)
+                .where(
+                    Job.status == "running",
+                    Job.started_at.is_not(None),
+                    Job.started_at < cutoff,
+                )
+                .order_by(Job.started_at.asc())
+                .with_for_update(skip_locked=True)
+            )
+        )
+        for job in jobs:
+            recovered += 1
+            ap = db.get(AccessPoint, job.access_point_id) if job.access_point_id else None
+            if job.attempts < attempts_limit:
+                job.status = "queued"
+                job.not_before = current
+                job.started_at = None
+                job.error_code = "worker_interrupted"
+                job.error_message = "worker interruption detected; job safely requeued"
+                if ap:
+                    ap.status = "retrying"
+                    ap.last_error = job.error_message
+                outcome = "requeued"
+            else:
+                job.status = "failed"
+                job.finished_at = current
+                job.error_code = "worker_interrupted"
+                job.error_message = "worker interruption detected after maximum attempts"
+                if ap:
+                    ap.status = "error"
+                    ap.last_error = job.error_message
+                outcome = "failed"
+            record_event(
+                db,
+                action="job.stale_recovered",
+                actor_user_id=None,
+                object_type="job",
+                object_id=job.id,
+                success=outcome == "requeued",
+                details={"outcome": outcome, "attempts": job.attempts, "job_type": job.job_type},
+            )
+    return recovered
+
+
+def _load_ap(db: Session, ap_id: str | None) -> AccessPoint:
+    if not ap_id:
+        raise RuntimeError("job does not reference an access point")
+    ap = db.scalar(
+        select(AccessPoint)
+        .options(joinedload(AccessPoint.credential_profile))
+        .where(AccessPoint.id == ap_id)
+    )
+    if not ap:
+        raise RuntimeError("access point no longer exists")
+    return ap
+
+
+def _probe_job(db: Session, job: Job) -> dict:
+    ap = _load_ap(db, job.access_point_id)
+    profile = ap.credential_profile
+    rest = probe_rest_identity(ap.address, profile.rest_port, profile.rest_tls_mode)
+    ssh = probe_ssh_identity(ap.address, profile.ssh_port)
+
+    pending: dict[str, str] = {}
+    previous: dict[str, str] = {}
+    identity_mismatch = False
+    now = datetime.now(timezone.utc)
+    if rest.reachable and rest.fingerprint_sha256:
+        changed = bool(
+            ap.tls_trusted_at
+            and ap.tls_fingerprint_sha256
+            and ap.tls_fingerprint_sha256 != rest.fingerprint_sha256
+        )
+        if changed and not (profile.rest_tls_mode == "strict" and rest.strict_valid):
+            previous["rest_fingerprint_sha256"] = ap.tls_fingerprint_sha256 or ""
+            pending["rest_fingerprint_sha256"] = rest.fingerprint_sha256
+            ap.tls_trusted_at = None
+            identity_mismatch = True
+        ap.tls_fingerprint_sha256 = rest.fingerprint_sha256
+        ap.tls_subject = rest.subject
+        ap.tls_issuer = rest.issuer
+        if profile.rest_tls_mode == "strict" and rest.strict_valid:
+            ap.tls_trusted_at = now
+
+    if ssh.reachable and ssh.fingerprint:
+        changed = bool(
+            ap.ssh_trusted_at
+            and ap.ssh_host_key_fingerprint
+            and ap.ssh_host_key_fingerprint != ssh.fingerprint
+        )
+        if changed:
+            previous["ssh_host_key_fingerprint"] = ap.ssh_host_key_fingerprint or ""
+            pending["ssh_host_key_fingerprint"] = ssh.fingerprint
+            ap.ssh_trusted_at = None
+            identity_mismatch = True
+        ap.ssh_host_key_fingerprint = ssh.fingerprint
+        ap.ssh_host_key_line = ssh.host_key_line
+
+    ap.capabilities = {
+        **(ap.capabilities or {}),
+        "rest_reachable": rest.reachable,
+        "rest_strict_valid": rest.strict_valid,
+        "ssh_reachable": ssh.reachable,
+        "ssh_host_key_algorithm": ssh.algorithm,
+    }
+    ap.device_data = {
+        **(ap.device_data or {}),
+        "probe": {
+            "rest_error": rest.error,
+            "ssh_error": ssh.error,
+            "rest_not_before": rest.not_before,
+            "rest_not_after": rest.not_after,
+            "pending_identity": pending,
+            "previous_identity": previous,
+        },
+    }
+
+    if identity_mismatch:
+        ap.status = "identity_mismatch"
+        ap.last_error = "device identity changed; administrator review required"
+    elif not rest.reachable and not ssh.reachable:
+        ap.status = "unreachable"
+        ap.last_error = "neither Aruba REST nor SSH was reachable"
+    else:
+        try:
+            selected_protocol = _select_protocol(ap, profile)
+        except DeviceIdentityMismatch:
+            selected_protocol = None
+        if selected_protocol is not None:
+            ap.status = "queued"
+            enqueue_job(
+                db,
+                job_type="discover",
+                access_point_id=ap.id,
+                requested_by=job.requested_by,
+                payload={"trigger": "trusted-identity-probe", "protocol": selected_protocol},
+            )
+        else:
+            ap.status = "awaiting_trust"
+        ap.last_error = None
+
+    record_event(
+        db,
+        action="ap.identity.probed",
+        actor_user_id=job.requested_by,
+        object_type="access_point",
+        object_id=ap.id,
+        success=not identity_mismatch,
+        details={
+            "rest_reachable": rest.reachable,
+            "ssh_reachable": ssh.reachable,
+            "identity_mismatch": identity_mismatch,
+            "previous_identity": previous,
+            "pending_identity": pending,
+        },
+    )
+    return {
+        "rest_reachable": rest.reachable,
+        "rest_fingerprint_sha256": rest.fingerprint_sha256,
+        "ssh_reachable": ssh.reachable,
+        "ssh_host_key_fingerprint": ssh.fingerprint,
+        "status": ap.status,
+    }
+
+
+def _select_protocol(ap: AccessPoint, profile: CredentialProfile) -> str:
+    if profile.rest_tls_mode == "strict":
+        rest_ready = bool(
+            ap.capabilities.get("rest_reachable")
+            and ap.capabilities.get("rest_strict_valid")
+        )
+    else:
+        rest_ready = bool(ap.capabilities.get("rest_reachable") and ap.tls_trusted_at)
+    ssh_ready = bool(ap.capabilities.get("ssh_reachable") and ap.ssh_trusted_at)
+    if profile.preferred_protocol == "rest":
+        if not rest_ready:
+            raise DeviceIdentityMismatch("REST identity is not trusted or REST is unavailable")
+        return "rest"
+    if profile.preferred_protocol == "ssh":
+        if not ssh_ready:
+            raise DeviceIdentityMismatch("SSH identity is not trusted or SSH is unavailable")
+        return "ssh"
+    if rest_ready:
+        return "rest"
+    if ssh_ready:
+        return "ssh"
+    raise DeviceIdentityMismatch("no trusted management protocol is available")
+
+
+def _adapter(ap: AccessPoint, profile: CredentialProfile, protocol: str, password: str):
+    if protocol == "rest":
+        return ArubaInstantRestAdapter(
+            address=ap.address,
+            port=profile.rest_port,
+            username=profile.username,
+            password=password,
+            tls_mode=profile.rest_tls_mode,
+            expected_fingerprint=ap.tls_fingerprint_sha256,
+        )
+    return ArubaInstantSSHAdapter(
+        address=ap.address,
+        port=profile.ssh_port,
+        username=profile.username,
+        password=password,
+        expected_host_key_line=ap.ssh_host_key_line,
+    )
+
+
+def _discover_job(db: Session, job: Job) -> dict:
+    ap = _load_ap(db, job.access_point_id)
+    profile = ap.credential_profile
+    protocol = _select_protocol(ap, profile)
+    password = decrypt_password(profile, CryptoBox())
+    result = _adapter(ap, profile, protocol, password).discover()
+    now = datetime.now(timezone.utc)
+
+    ap.name = ap.name or result.name or f"AP-{ap.address}"
+    ap.model = result.model
+    ap.serial_number = result.serial_number
+    ap.mac_address = result.mac_address
+    ap.firmware_version = result.firmware_version
+    ap.active_protocol = protocol
+    ap.status = "online"
+    ap.last_seen_at = now
+    ap.last_error = None
+    ap.capabilities = {
+        **(ap.capabilities or {}),
+        **result.capabilities,
+    }
+    assessment = assess_platform(result.model, result.firmware_version)
+    apply_assessment_to_access_point(ap, assessment)
+    ap.device_data = {
+        **(ap.device_data or {}),
+        **result.device_data,
+        "client_count": result.client_count,
+        "wlans": result.wlans,
+    }
+
+    backup_id = None
+    if result.configuration:
+        backup = create_backup(
+            db,
+            ap=ap,
+            configuration=result.configuration,
+            source_protocol=protocol,
+            reason="initial-discovery",
+            created_by=job.requested_by,
+        )
+        enforce_retention(db, ap.id)
+        ap.last_backup_at = now
+        backup_id = backup.id
+
+    record_event(
+        db,
+        action="ap.discovered",
+        actor_user_id=job.requested_by,
+        object_type="access_point",
+        object_id=ap.id,
+        details={
+            "protocol": protocol,
+            "backup_id": backup_id,
+            "model": assessment.model,
+            "compatibility_status": assessment.compatibility_status,
+            "write_eligible": assessment.write_eligible,
+            "platform_catalog_version": assessment.catalog_version,
+        },
+    )
+    return {
+        "protocol": protocol,
+        "model": assessment.model,
+        "firmware_version": result.firmware_version,
+        "compatibility_status": assessment.compatibility_status,
+        "compatibility_reason": assessment.compatibility_reason,
+        "write_eligible": assessment.write_eligible,
+        "platform_catalog_version": assessment.catalog_version,
+        "backup_id": backup_id,
+        "wlan_count": len(result.wlans),
+        "client_count": result.client_count,
+    }
+
+
+def _backup_job(db: Session, job: Job) -> dict:
+    ap = _load_ap(db, job.access_point_id)
+    profile = ap.credential_profile
+    protocol = _select_protocol(ap, profile)
+    password = decrypt_password(profile, CryptoBox())
+    configuration = _adapter(ap, profile, protocol, password).backup()
+    if not configuration:
+        raise RuntimeError("device returned an empty running configuration")
+    backup = create_backup(
+        db,
+        ap=ap,
+        configuration=configuration,
+        source_protocol=protocol,
+        reason=str(job.payload.get("reason") or "manual")[:64],
+        created_by=job.requested_by,
+    )
+    enforce_retention(db, ap.id)
+    ap.last_backup_at = datetime.now(timezone.utc)
+    ap.last_seen_at = datetime.now(timezone.utc)
+    ap.status = "online"
+    ap.last_error = None
+    record_event(
+        db,
+        action="ap.backup.created",
+        actor_user_id=job.requested_by,
+        object_type="config_backup",
+        object_id=backup.id,
+        details={"access_point_id": ap.id, "protocol": protocol},
+    )
+    return {"backup_id": backup.id, "sha256": backup.plaintext_sha256, "size": backup.plaintext_size}
+
+
+# ---------------------------------------------------------------------------
+# v0.1.4 capability-driven desired-state deployment engine
+# ---------------------------------------------------------------------------
+
+
+def _load_deployment(db: Session, deployment_id: str) -> Deployment:
+    statement = (
+        select(Deployment)
+        .options(
+            joinedload(Deployment.targets)
+            .joinedload(DeploymentTarget.access_point)
+            .joinedload(AccessPoint.credential_profile)
+        )
+        .where(Deployment.id == deployment_id)
+    )
+    deployment = db.execute(statement).unique().scalar_one_or_none()
+    if not deployment:
+        raise RuntimeError("deployment no longer exists")
+    return deployment
+
+
+def _deployment_secret(deployment: Deployment, box: CryptoBox) -> str | None:
+    if deployment.secret_encrypted is None:
+        return None
+    return box.decrypt(
+        deployment.secret_encrypted,
+        purpose="deployment-profile-secret",
+        object_id=deployment.id,
+    ).decode("utf-8")
+
+
+def _assignment_secret(assignment: ManagedSSIDAssignment, box: CryptoBox) -> str | None:
+    if assignment.secret_encrypted is None:
+        return None
+    return box.decrypt(
+        assignment.secret_encrypted,
+        purpose="managed-ssid-secret",
+        object_id=assignment.id,
+    ).decode("utf-8")
+
+
+def _target_previous_secret(target: DeploymentTarget, box: CryptoBox) -> str | None:
+    if target.previous_secret_encrypted is None:
+        return None
+    return box.decrypt(
+        target.previous_secret_encrypted,
+        purpose="deployment-previous-secret",
+        object_id=target.id,
+    ).decode("utf-8")
+
+
+def _encrypt_assignment_secret(assignment_id: str, secret: str | None, box: CryptoBox) -> bytes | None:
+    if secret is None:
+        return None
+    return box.encrypt(
+        secret.encode("utf-8"),
+        purpose="managed-ssid-secret",
+        object_id=assignment_id,
+    )
+
+
+def _encrypt_previous_secret(target_id: str, secret: str | None, box: CryptoBox) -> bytes | None:
+    if secret is None:
+        return None
+    return box.encrypt(
+        secret.encode("utf-8"),
+        purpose="deployment-previous-secret",
+        object_id=target_id,
+    )
+
+
+def _managed_assignment(db: Session, ap_id: str, profile_name: str) -> ManagedSSIDAssignment | None:
+    return db.scalar(
+        select(ManagedSSIDAssignment).where(
+            ManagedSSIDAssignment.access_point_id == ap_id,
+            ManagedSSIDAssignment.profile_name == profile_name,
+        )
+    )
+
+
+def _device_context(target: DeploymentTarget, desired: dict | None = None):
+    ap = target.access_point
+    if ap is None:
+        raise RuntimeError("deployment target access point no longer exists")
+    assessment = assess_platform(ap.model, ap.firmware_version)
+    if not assessment.write_eligible:
+        raise DeviceProtocolError(
+            f"platform write blocked ({assessment.compatibility_status}): {assessment.compatibility_reason}"
+        )
+    if desired is not None:
+        compatibility = profile_compatibility(assessment, desired)
+        if not compatibility.compatible:
+            raise DeviceProtocolError(
+                f"platform/profile compatibility blocked ({compatibility.code}): {compatibility.reason}"
+            )
+    profile = ap.credential_profile
+    protocol = _select_protocol(ap, profile)
+    password = decrypt_password(profile, CryptoBox())
+    return ap, protocol, _adapter(ap, profile, protocol, password)
+
+
+def _safe_error(exc: Exception, *secrets: str | None) -> str:
+    message = str(exc)[:1000] or exc.__class__.__name__
+    for secret in secrets:
+        if secret:
+            message = message.replace(secret, "<redacted>")
+    return message
+
+
+def _create_device_backup(
+    db: Session,
+    *,
+    ap: AccessPoint,
+    protocol: str,
+    configuration: str,
+    reason: str,
+    actor: str | None,
+):
+    if not configuration.strip():
+        raise DeviceProtocolError("device returned an empty running configuration")
+    backup = create_backup(
+        db,
+        ap=ap,
+        configuration=configuration,
+        source_protocol=protocol,
+        reason=reason[:64],
+        created_by=actor,
+    )
+    enforce_retention(db, ap.id)
+    now = datetime.now(timezone.utc)
+    ap.last_backup_at = now
+    ap.last_seen_at = now
+    ap.status = "online"
+    ap.last_error = None
+    return backup
+
+
+def _upsert_assignment(
+    db: Session,
+    *,
+    deployment: Deployment,
+    target: DeploymentTarget,
+    desired: dict,
+    secret: str | None,
+    box: CryptoBox,
+) -> ManagedSSIDAssignment:
+    profile_name = str(desired["name"])
+    assignment = _managed_assignment(db, target.access_point_id, profile_name)
+    if assignment is None:
+        assignment = ManagedSSIDAssignment(
+            id=new_id(),
+            access_point_id=target.access_point_id,
+            wireless_profile_id=deployment.wireless_profile_id,
+            profile_name=profile_name,
+            profile_revision=deployment.profile_revision,
+            desired_state=desired,
+            state_hash=state_hash(desired),
+            status="compliant",
+        )
+        db.add(assignment)
+        db.flush()
+    assignment.wireless_profile_id = deployment.wireless_profile_id
+    assignment.profile_revision = deployment.profile_revision
+    assignment.desired_state = desired
+    assignment.state_hash = state_hash(desired)
+    assignment.status = "compliant"
+    assignment.last_verified_at = datetime.now(timezone.utc)
+    assignment.secret_encrypted = _encrypt_assignment_secret(assignment.id, secret, box)
+    return assignment
+
+
+def _restore_assignment(
+    db: Session,
+    *,
+    deployment: Deployment,
+    target: DeploymentTarget,
+    previous: dict,
+    secret: str | None,
+    box: CryptoBox,
+) -> None:
+    profile_name = str(previous["name"])
+    metadata = previous.get("_manager") or {}
+    assignment = _managed_assignment(db, target.access_point_id, profile_name)
+    if assignment is None:
+        assignment = ManagedSSIDAssignment(
+            id=new_id(),
+            access_point_id=target.access_point_id,
+            wireless_profile_id=str(metadata.get("wireless_profile_id") or deployment.wireless_profile_id),
+            profile_name=profile_name,
+            profile_revision=int(metadata.get("profile_revision") or deployment.profile_revision),
+            desired_state={key: value for key, value in previous.items() if not key.startswith("_")},
+            state_hash=str(metadata.get("state_hash") or state_hash(previous)),
+            status="compliant",
+        )
+        db.add(assignment)
+        db.flush()
+    clean = {key: value for key, value in previous.items() if not key.startswith("_")}
+    assignment.wireless_profile_id = str(metadata.get("wireless_profile_id") or deployment.wireless_profile_id)
+    assignment.profile_revision = int(metadata.get("profile_revision") or deployment.profile_revision)
+    assignment.desired_state = clean
+    assignment.state_hash = str(metadata.get("state_hash") or state_hash(clean))
+    assignment.status = "compliant"
+    assignment.last_verified_at = datetime.now(timezone.utc)
+    assignment.secret_encrypted = _encrypt_assignment_secret(assignment.id, secret, box)
+
+
+def _finalize_target_success(
+    db: Session,
+    *,
+    deployment: Deployment,
+    target: DeploymentTarget,
+    configuration: str,
+    protocol: str,
+    actor: str | None,
+    desired_secret: str | None,
+    box: CryptoBox,
+    backup_reason: str = "post-deployment",
+) -> None:
+    desired = dict(deployment.plan["profile"])
+    actual = get_ssid_profile(configuration, str(desired["name"]))
+    if deployment.operation == "apply":
+        verification = verify_profile_state(desired, actual)
+        if not verification["matches"]:
+            target.verification = verification
+            raise DeviceProtocolError("post-change SSID verification failed")
+    else:
+        verification = {
+            "matches": actual is None,
+            "differences": [] if actual is None else [{"field": "profile", "expected": "absent", "actual": "present"}],
+        }
+        if actual is not None:
+            target.verification = verification
+            raise DeviceProtocolError("post-removal SSID verification failed")
+
+    post = _create_device_backup(
+        db,
+        ap=target.access_point,
+        protocol=protocol,
+        configuration=configuration,
+        reason=backup_reason,
+        actor=actor,
+    )
+    target.post_backup_id = post.id
+    target.verification = verification
+    if deployment.operation == "apply":
+        _upsert_assignment(
+            db,
+            deployment=deployment,
+            target=target,
+            desired=desired,
+            secret=desired_secret,
+            box=box,
+        )
+    else:
+        assignment = _managed_assignment(db, target.access_point_id, str(desired["name"]))
+        if assignment is not None:
+            db.delete(assignment)
+    target.status = "succeeded"
+    target.error_code = None
+    target.error_message = None
+    target.finished_at = datetime.now(timezone.utc)
+    target.access_point.device_data = {
+        **(target.access_point.device_data or {}),
+        "wlans": parse_wlans(configuration),
+    }
+
+
+def _reconcile_interrupted_target(
+    db: Session,
+    *,
+    deployment: Deployment,
+    target: DeploymentTarget,
+    actor: str | None,
+    box: CryptoBox,
+) -> bool:
+    """Resolve a target which may have been mutated before a worker crash."""
+
+    if target.status not in {"applying", "verifying"}:
+        return False
+    desired = dict(deployment.plan["profile"])
+    ap, protocol, adapter = _device_context(target, desired)
+    desired_secret = _deployment_secret(deployment, box)
+    configuration = adapter.backup()
+    actual = get_ssid_profile(configuration, str(desired["name"]))
+    verification = (
+        verify_profile_state(desired, actual)
+        if deployment.operation == "apply"
+        else {"matches": actual is None, "differences": [] if actual is None else ["profile still present"]}
+    )
+    if verification["matches"]:
+        _finalize_target_success(
+            db,
+            deployment=deployment,
+            target=target,
+            configuration=configuration,
+            protocol=protocol,
+            actor=actor,
+            desired_secret=desired_secret,
+            box=box,
+            backup_reason="post-deployment-recovery",
+        )
+        db.commit()
+        return True
+    target.status = "failed"
+    target.verification = verification
+    target.error_code = "interrupted_change_unverified"
+    target.error_message = "worker interruption left a change which did not match desired state"
+    target.finished_at = datetime.now(timezone.utc)
+    ap.last_error = target.error_message
+    db.commit()
+    return False
+
+
+def _apply_target(
+    db: Session,
+    *,
+    deployment: Deployment,
+    target: DeploymentTarget,
+    actor: str | None,
+    box: CryptoBox,
+) -> None:
+    if target.status in {"succeeded", "rolled_back", "skipped"}:
+        return
+    if target.status in {"applying", "verifying"}:
+        if _reconcile_interrupted_target(
+            db, deployment=deployment, target=target, actor=actor, box=box
+        ):
+            return
+        raise DeviceProtocolError("interrupted target could not be reconciled")
+
+    desired = dict(deployment.plan["profile"])
+    desired_secret = _deployment_secret(deployment, box)
+    target.status = "backing_up"
+    target.started_at = target.started_at or datetime.now(timezone.utc)
+    db.commit()
+
+    ap, protocol, adapter = _device_context(target, desired)
+    target.protocol = protocol
+    configuration = adapter.backup()
+    pre = _create_device_backup(
+        db,
+        ap=ap,
+        protocol=protocol,
+        configuration=configuration,
+        reason="pre-deployment",
+        actor=actor,
+    )
+    target.pre_backup_id = pre.id
+    current = get_ssid_profile(configuration, str(desired["name"]))
+    assignment = _managed_assignment(db, ap.id, str(desired["name"]))
+
+    if deployment.operation == "apply":
+        if current is not None and assignment is None:
+            raise DeviceProtocolError("unmanaged SSID conflict detected during live preflight")
+        if assignment is not None:
+            compliance = verify_profile_state(assignment.desired_state, current)
+            if not compliance["matches"]:
+                assignment.status = "drifted"
+                assignment.last_verified_at = datetime.now(timezone.utc)
+                raise DeviceProtocolError("configuration drift detected during live preflight")
+    else:
+        if assignment is None:
+            raise DeviceProtocolError("SSID is no longer manager-owned")
+        compliance = verify_profile_state(assignment.desired_state, current)
+        if not compliance["matches"]:
+            assignment.status = "drifted"
+            assignment.last_verified_at = datetime.now(timezone.utc)
+            raise DeviceProtocolError("configuration drift detected during live preflight")
+
+    target.previous_profile_existed = current is not None
+    if current is not None:
+        previous = dict(current)
+        if assignment is not None:
+            previous["_manager"] = {
+                "wireless_profile_id": assignment.wireless_profile_id,
+                "profile_revision": assignment.profile_revision,
+                "state_hash": assignment.state_hash,
+            }
+            previous_secret = _assignment_secret(assignment, box)
+            target.previous_secret_encrypted = _encrypt_previous_secret(
+                target.id, previous_secret, box
+            )
+        target.previous_state = previous
+    else:
+        target.previous_state = {}
+        target.previous_secret_encrypted = None
+    db.commit()  # mandatory backup and rollback data are durable before mutation
+
+    target.change_started = True
+    target.status = "applying"
+    db.commit()
+    if deployment.operation == "apply":
+        adapter.apply_ssid(desired, desired_secret, previous_state=current)
+    else:
+        adapter.delete_ssid(str(desired["name"]))
+
+    target.status = "verifying"
+    db.commit()
+    if settings.deployment_verify_delay_seconds:
+        time.sleep(settings.deployment_verify_delay_seconds)
+    post_configuration = adapter.backup()
+    _finalize_target_success(
+        db,
+        deployment=deployment,
+        target=target,
+        configuration=post_configuration,
+        protocol=protocol,
+        actor=actor,
+        desired_secret=desired_secret,
+        box=box,
+    )
+    record_event(
+        db,
+        action="deployment.target.succeeded",
+        actor_user_id=actor,
+        object_type="deployment_target",
+        object_id=target.id,
+        details={
+            "deployment_id": deployment.id,
+            "access_point_id": ap.id,
+            "operation": deployment.operation,
+            "protocol": protocol,
+        },
+    )
+    db.commit()
+
+
+def _rollback_target(
+    db: Session,
+    *,
+    deployment: Deployment,
+    target: DeploymentTarget,
+    actor: str | None,
+    box: CryptoBox,
+    strict_current: bool = False,
+) -> bool:
+    if target.status in {"rolled_back", "skipped"}:
+        return True
+    target.status = "rolling_back"
+    db.commit()
+    previous_secret = _target_previous_secret(target, box)
+    desired_secret = _deployment_secret(deployment, box)
+    try:
+        ap, protocol, adapter = _device_context(target)
+        profile_name = str(deployment.plan["profile"]["name"])
+        desired = dict(deployment.plan["profile"])
+        previous = (
+            {
+                key: value
+                for key, value in target.previous_state.items()
+                if not key.startswith("_")
+            }
+            if target.previous_profile_existed
+            else None
+        )
+
+        # Always inspect live state before a rollback mutation.  This makes a
+        # retried rollback idempotent and prevents a later/manual rollback from
+        # overwriting changes made after the original deployment.
+        rollback_running = adapter.backup()
+        rollback_current = get_ssid_profile(rollback_running, profile_name)
+        rollback_goal = (
+            verify_profile_state(previous, rollback_current)
+            if previous is not None
+            else {
+                "matches": rollback_current is None,
+                "differences": (
+                    []
+                    if rollback_current is None
+                    else [
+                        {
+                            "field": "profile",
+                            "expected": "absent",
+                            "actual": "present",
+                        }
+                    ]
+                ),
+            }
+        )
+
+        if not rollback_goal["matches"] and strict_current:
+            deployment_result = (
+                verify_profile_state(desired, rollback_current)
+                if deployment.operation == "apply"
+                else {
+                    "matches": rollback_current is None,
+                    "differences": (
+                        []
+                        if rollback_current is None
+                        else [
+                            {
+                                "field": "profile",
+                                "expected": "absent",
+                                "actual": "present",
+                            }
+                        ]
+                    ),
+                }
+            )
+            if not deployment_result["matches"]:
+                target.verification = {
+                    "rollback_precondition": deployment_result,
+                    "rollback_goal": rollback_goal,
+                }
+                raise DeviceProtocolError(
+                    "rollback blocked because live SSID no longer matches "
+                    "the deployment result"
+                )
+
+        mutated = False
+        if target.previous_profile_existed:
+            if previous is None:  # defensive; the persisted flag and state must agree
+                raise DeviceProtocolError("rollback state is incomplete")
+            if not rollback_goal["matches"]:
+                adapter.apply_ssid(
+                    previous,
+                    previous_secret,
+                    previous_state=rollback_current,
+                )
+                mutated = True
+        elif rollback_current is not None:
+            adapter.delete_ssid(profile_name)
+            mutated = True
+        if mutated and settings.deployment_verify_delay_seconds:
+            time.sleep(settings.deployment_verify_delay_seconds)
+        configuration = adapter.backup()
+        actual = get_ssid_profile(configuration, profile_name)
+        if target.previous_profile_existed:
+            if previous is None:  # defensive; see above
+                raise DeviceProtocolError("rollback state is incomplete")
+            verification = verify_profile_state(previous, actual)
+        else:
+            verification = {
+                "matches": actual is None,
+                "differences": [] if actual is None else [{"field": "profile", "expected": "absent", "actual": "present"}],
+            }
+        if not verification["matches"]:
+            raise DeviceProtocolError("rollback verification failed")
+        backup = _create_device_backup(
+            db,
+            ap=ap,
+            protocol=protocol,
+            configuration=configuration,
+            reason="rollback",
+            actor=actor,
+        )
+        target.rollback_backup_id = backup.id
+        target.verification = {"rollback": verification}
+        if target.previous_profile_existed:
+            _restore_assignment(
+                db,
+                deployment=deployment,
+                target=target,
+                previous=target.previous_state,
+                secret=previous_secret,
+                box=box,
+            )
+        else:
+            assignment = _managed_assignment(
+                db, target.access_point_id, profile_name
+            )
+            if assignment is not None:
+                db.delete(assignment)
+        target.status = "rolled_back"
+        target.error_code = None
+        target.error_message = None
+        target.finished_at = datetime.now(timezone.utc)
+        ap.device_data = {**(ap.device_data or {}), "wlans": parse_wlans(configuration)}
+        record_event(
+            db,
+            action="deployment.target.rolled_back",
+            actor_user_id=actor,
+            object_type="deployment_target",
+            object_id=target.id,
+            details={"deployment_id": deployment.id, "access_point_id": ap.id},
+        )
+        db.commit()
+        return True
+    except Exception as exc:
+        target.status = "failed"
+        target.error_code = exc.code if isinstance(exc, AdapterError) else "rollback_failed"
+        target.error_message = _safe_error(exc, previous_secret, desired_secret)
+        target.finished_at = datetime.now(timezone.utc)
+        record_event(
+            db,
+            action="deployment.target.rollback_failed",
+            actor_user_id=actor,
+            object_type="deployment_target",
+            object_id=target.id,
+            success=False,
+            details={"deployment_id": deployment.id, "error_code": target.error_code},
+        )
+        db.commit()
+        return False
+
+
+def _rollback_changed_targets(
+    db: Session,
+    *,
+    deployment: Deployment,
+    actor: str | None,
+    box: CryptoBox,
+    manual: bool,
+) -> bool:
+    deployment.status = "rolling_back"
+    db.commit()
+    candidates = [
+        target
+        for target in deployment.targets
+        if target.change_started
+        and target.status not in {"pending", "skipped", "rolled_back"}
+    ]
+    all_ok = True
+    for target in sorted(candidates, key=lambda item: item.order_index, reverse=True):
+        # Manual rollback must never overwrite a profile that changed after the
+        # deployment.  During automatic rollback the failed target may be in a
+        # partial state, while targets that completed successfully must still
+        # match the deployment result before we reverse them.
+        strict_current = manual or target.status == "succeeded"
+        if not _rollback_target(
+            db,
+            deployment=deployment,
+            target=target,
+            actor=actor,
+            box=box,
+            strict_current=strict_current,
+        ):
+            all_ok = False
+    return all_ok
+
+
+def process_deployment_job(db: Session, job: Job) -> dict:
+    deployment_id = str(job.payload.get("deployment_id") or "")
+    if not deployment_id:
+        raise RuntimeError("deployment job omitted deployment_id")
+    deployment = _load_deployment(db, deployment_id)
+    box = CryptoBox()
+    actor = job.requested_by or deployment.requested_by
+
+    if job.job_type == "rollback_deployment":
+        deployment.status = "rolling_back"
+        deployment.started_at = deployment.started_at or datetime.now(timezone.utc)
+        db.commit()
+        ok = _rollback_changed_targets(
+            db,
+            deployment=deployment,
+            actor=actor,
+            box=box,
+            manual=True,
+        )
+        deployment.status = "rolled_back" if ok else "partial"
+        deployment.finished_at = datetime.now(timezone.utc)
+        deployment.last_error = None if ok else "one or more rollback targets failed"
+        record_event(
+            db,
+            action="deployment.rollback.completed",
+            actor_user_id=actor,
+            object_type="deployment",
+            object_id=deployment.id,
+            success=ok,
+            details={"status": deployment.status},
+        )
+        db.commit()
+        return {"deployment_id": deployment.id, "status": deployment.status}
+
+    if deployment.status in {"succeeded", "rolled_back", "cancelled"}:
+        return {"deployment_id": deployment.id, "status": deployment.status, "idempotent": True}
+
+    deployment.status = "running"
+    deployment.started_at = deployment.started_at or datetime.now(timezone.utc)
+    deployment.last_error = None
+    record_event(
+        db,
+        action="deployment.started",
+        actor_user_id=actor,
+        object_type="deployment",
+        object_id=deployment.id,
+        details={
+            "operation": deployment.operation,
+            "target_count": len(deployment.targets),
+            "profile_revision": deployment.profile_revision,
+        },
+    )
+    db.commit()
+
+    failed_target: DeploymentTarget | None = None
+    failed_error: Exception | None = None
+    waves = sorted({target.wave for target in deployment.targets})
+    for wave in waves:
+        for target in sorted(
+            [item for item in deployment.targets if item.wave == wave],
+            key=lambda item: item.order_index,
+        ):
+            try:
+                _apply_target(
+                    db,
+                    deployment=deployment,
+                    target=target,
+                    actor=actor,
+                    box=box,
+                )
+            except Exception as exc:
+                db.rollback()
+                target = db.get(DeploymentTarget, target.id) or target
+                desired_secret = _deployment_secret(deployment, box)
+                target.status = "failed"
+                target.error_code = exc.code if isinstance(exc, AdapterError) else "deployment_failed"
+                target.error_message = _safe_error(exc, desired_secret)
+                target.finished_at = datetime.now(timezone.utc)
+                deployment = _load_deployment(db, deployment.id)
+                deployment.last_error = target.error_message
+                record_event(
+                    db,
+                    action="deployment.target.failed",
+                    actor_user_id=actor,
+                    object_type="deployment_target",
+                    object_id=target.id,
+                    success=False,
+                    details={
+                        "deployment_id": deployment.id,
+                        "access_point_id": target.access_point_id,
+                        "error_code": target.error_code,
+                    },
+                )
+                db.commit()
+                failed_target = target
+                failed_error = exc
+                break
+        if failed_target:
+            break
+
+    if failed_target is not None:
+        deployment = _load_deployment(db, deployment.id)
+        for target in deployment.targets:
+            if target.status == "pending":
+                target.status = "skipped"
+                target.error_code = "deployment_halted"
+                target.error_message = "not attempted because an earlier target failed"
+                target.finished_at = datetime.now(timezone.utc)
+        db.commit()
+        changed = any(target.change_started for target in deployment.targets)
+        if deployment.auto_rollback and changed:
+            rollback_ok = _rollback_changed_targets(
+                db,
+                deployment=deployment,
+                actor=actor,
+                box=box,
+                manual=False,
+            )
+            deployment = _load_deployment(db, deployment.id)
+            deployment.status = "rolled_back" if rollback_ok else "partial"
+        else:
+            deployment.status = "failed"
+        deployment.finished_at = datetime.now(timezone.utc)
+        deployment.last_error = _safe_error(failed_error or RuntimeError("deployment failed"))
+        record_event(
+            db,
+            action="deployment.completed",
+            actor_user_id=actor,
+            object_type="deployment",
+            object_id=deployment.id,
+            success=False,
+            details={"status": deployment.status, "failed_target_id": failed_target.id},
+        )
+        db.commit()
+        return {
+            "deployment_id": deployment.id,
+            "status": deployment.status,
+            "failed_target_id": failed_target.id,
+        }
+
+    deployment = _load_deployment(db, deployment.id)
+    deployment.status = "succeeded"
+    deployment.finished_at = datetime.now(timezone.utc)
+    deployment.last_error = None
+    record_event(
+        db,
+        action="deployment.completed",
+        actor_user_id=actor,
+        object_type="deployment",
+        object_id=deployment.id,
+        details={"status": "succeeded", "target_count": len(deployment.targets)},
+    )
+    db.commit()
+    return {"deployment_id": deployment.id, "status": deployment.status}
+
+
+_HANDLERS: dict[str, Callable[[Session, Job], dict]] = {
+    "probe": _probe_job,
+    "discover": _discover_job,
+    "backup": _backup_job,
+}
+
+
+def mark_success(job: Job, result: dict) -> None:
+    job.status = "succeeded"
+    job.result = result
+    job.error_code = None
+    job.error_message = None
+    job.finished_at = datetime.now(timezone.utc)
+
+
+def finish_failure(db: Session, job_id: str, exc: Exception) -> None:
+    job = db.get(Job, job_id)
+    if not job:
+        return
+    retryable = isinstance(exc, AdapterError) and exc.retryable
+    # A deployment with durable stage data can be re-entered after an
+    # unexpected worker failure. Limit retries using the normal worker policy.
+    if job.job_type in {"deploy", "rollback_deployment"}:
+        retryable = True
+    error_code = exc.code if isinstance(exc, AdapterError) else "internal_error"
+    message = _safe_error(exc)
+    ap = db.get(AccessPoint, job.access_point_id) if job.access_point_id else None
+
+    if retryable and job.attempts < settings.worker_max_attempts:
+        delay = min(60, 5 * (2 ** max(0, job.attempts - 1)))
+        job.status = "queued"
+        job.not_before = datetime.now(timezone.utc) + timedelta(seconds=delay)
+        job.error_code = error_code
+        job.error_message = message
+        if ap:
+            ap.status = "retrying"
+            ap.last_error = message
+    else:
+        job.status = "failed"
+        job.error_code = error_code
+        job.error_message = message
+        job.finished_at = datetime.now(timezone.utc)
+        if ap:
+            ap.status = "identity_mismatch" if isinstance(exc, DeviceIdentityMismatch) else "error"
+            ap.last_error = message
+        record_event(
+            db,
+            action="job.failed",
+            actor_user_id=job.requested_by,
+            object_type="job",
+            object_id=job.id,
+            success=False,
+            details={"job_type": job.job_type, "error_code": error_code},
+        )
+    db.commit()
+
+
+def run_forever() -> None:
+    logger.info("Aruba Manager worker v0.1.4 started")
+    next_recovery = 0.0
+    while True:
+        with SessionLocal() as db:
+            monotonic_now = time.monotonic()
+            if monotonic_now >= next_recovery:
+                recovered = recover_stale_jobs(db)
+                if recovered:
+                    logger.warning("recovered %s stale job(s)", recovered)
+                next_recovery = monotonic_now + 60.0
+            job = claim_job(db)
+            if not job:
+                time.sleep(settings.worker_poll_seconds)
+                continue
+            job_id = job.id
+            logger.info("processing job %s type=%s attempt=%s", job.id, job.job_type, job.attempts)
+            try:
+                if job.job_type in {"deploy", "rollback_deployment"}:
+                    result = process_deployment_job(db, job)
+                    job = db.get(Job, job_id)
+                    if job is None:
+                        raise RuntimeError("job disappeared while processing deployment")
+                    mark_success(job, result)
+                    db.commit()
+                else:
+                    handler = _HANDLERS.get(job.job_type)
+                    if not handler:
+                        raise RuntimeError(f"unsupported job type: {job.job_type}")
+                    result = handler(db, job)
+                    mark_success(job, result)
+                    db.commit()
+            except Exception as exc:
+                db.rollback()
+                logger.exception("job %s failed", job_id)
+                finish_failure(db, job_id, exc)
+
+
+if __name__ == "__main__":
+    run_forever()

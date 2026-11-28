@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "policy_id": "aruba-manager-v0.1.4-proxmox-admission",
+  "reviewed_on": "2026-11-02",
+  "review_after": "2026-12-02",
+  "proxmox_major_minimum": 9,
+  "proxmox_major_maximum_reviewed": 9,
+  "require_core_packages_current": true,
+  "packages": {
+    "pve-manager": {
+      "minimum_installed_version": "9.2.25",
+      "require_running_version_match": true
+    },
+    "qemu-server": {
+      "minimum_installed_version": "9.2.14"
+    },
+    "pve-qemu-kvm": {
+      "minimum_installed_version": "11.1.3-1"
+    }
+  }
+}

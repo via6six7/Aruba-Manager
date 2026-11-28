@@ -1,0 +1,1996 @@
+{
+  "schema_version": 1,
+  "catalog_version": "2026.11.02.5",
+  "effective_instant_release": "8.13.3",
+  "generated_at": "2026-11-02",
+  "description": "HPE Aruba Networking AP platform policy for standalone Instant AOS-8 and AOS-10 detection.",
+  "sources": [
+    {
+      "title": "Instant AOS-8 supported platforms",
+      "url": "https://arubanetworking.hpe.com/techdocs/instant-mode/oxygen/Instant%20Consolidated%20Release%20Notes%20Portal/GUID-8D1B1E69-641B-468F-8300-FF8EC669657B.html"
+    },
+    {
+      "title": "Aruba Central supported Instant APs",
+      "url": "https://arubanetworking.hpe.com/techdocs/central/2.5.8/content/nms/access-points/supported-platforms/supported-aps.htm"
+    },
+    {
+      "title": "AOS-10 supported devices",
+      "url": "https://arubanetworking.hpe.com/techdocs/central/latest/content/aos10x/aos10x-overview/supported-devices-aos10.htm"
+    }
+  ],
+  "models": [
+    {
+      "model": "AP-203H",
+      "series": "203H",
+      "family": "2xx",
+      "instant_min": "8.2.0.0",
+      "instant_max": "8.10.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "hospitality",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-203R",
+      "series": "203R",
+      "family": "2xx",
+      "instant_min": "8.2.0.0",
+      "instant_max": "8.10.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "remote",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-203RP",
+      "series": "203R",
+      "family": "2xx",
+      "instant_min": "8.2.0.0",
+      "instant_max": "8.10.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "remote",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-207",
+      "series": "200",
+      "family": "2xx",
+      "instant_min": "8.1.0.0",
+      "instant_max": "8.10.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-214",
+      "series": "210",
+      "family": "2xx",
+      "instant_min": "8.0.0.0",
+      "instant_max": "8.6.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-215",
+      "series": "210",
+      "family": "2xx",
+      "instant_min": "8.0.0.0",
+      "instant_max": "8.6.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-224",
+      "series": "220",
+      "family": "2xx",
+      "instant_min": "8.0.0.0",
+      "instant_max": "8.6.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-225",
+      "series": "220",
+      "family": "2xx",
+      "instant_min": "8.0.0.0",
+      "instant_max": "8.6.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-228",
+      "series": "220",
+      "family": "2xx",
+      "instant_min": "8.0.0.0",
+      "instant_max": "8.6.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-274",
+      "series": "270",
+      "family": "2xx",
+      "instant_min": "8.0.0.0",
+      "instant_max": "8.6.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-275",
+      "series": "270",
+      "family": "2xx",
+      "instant_min": "8.0.0.0",
+      "instant_max": "8.6.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-277",
+      "series": "270",
+      "family": "2xx",
+      "instant_min": "8.0.0.0",
+      "instant_max": "8.6.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-303",
+      "series": "300",
+      "family": "3xx",
+      "instant_min": "8.3.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-303H",
+      "series": "303H",
+      "family": "3xx",
+      "instant_min": "8.2.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "hospitality",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-303HR",
+      "series": "303H",
+      "family": "3xx",
+      "instant_min": "8.2.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "hospitality",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": [
+        "AOS-10 is not listed for this exact model in the reviewed AOS-10 supported-device table."
+      ]
+    },
+    {
+      "model": "AP-303P",
+      "series": "303P",
+      "family": "3xx",
+      "instant_min": "8.4.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-304",
+      "series": "300",
+      "family": "3xx",
+      "instant_min": "8.1.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-305",
+      "series": "300",
+      "family": "3xx",
+      "instant_min": "8.1.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-314",
+      "series": "310",
+      "family": "3xx",
+      "instant_min": "8.1.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-315",
+      "series": "310",
+      "family": "3xx",
+      "instant_min": "8.1.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-318",
+      "series": "318",
+      "family": "3xx",
+      "instant_min": "8.3.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "hardened",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-324",
+      "series": "320",
+      "family": "3xx",
+      "instant_min": "8.0.0.0",
+      "instant_max": "8.10.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": [
+        "Some early 256 MB units are not supported by AOS-10; Instant AOS-8 handling is unaffected."
+      ]
+    },
+    {
+      "model": "AP-325",
+      "series": "320",
+      "family": "3xx",
+      "instant_min": "8.0.0.0",
+      "instant_max": "8.10.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": [
+        "Some early 256 MB units are not supported by AOS-10; Instant AOS-8 handling is unaffected."
+      ]
+    },
+    {
+      "model": "AP-334",
+      "series": "330",
+      "family": "3xx",
+      "instant_min": "8.1.0.0",
+      "instant_max": "8.10.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-335",
+      "series": "330",
+      "family": "3xx",
+      "instant_min": "8.1.0.0",
+      "instant_max": "8.10.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-344",
+      "series": "340",
+      "family": "3xx",
+      "instant_min": "8.3.0.0",
+      "instant_max": "8.10.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-345",
+      "series": "340",
+      "family": "3xx",
+      "instant_min": "8.3.0.0",
+      "instant_max": "8.10.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-365",
+      "series": "360",
+      "family": "3xx",
+      "instant_min": "8.3.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-367",
+      "series": "360",
+      "family": "3xx",
+      "instant_min": "8.3.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-374",
+      "series": "370",
+      "family": "3xx",
+      "instant_min": "8.3.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-375",
+      "series": "370",
+      "family": "3xx",
+      "instant_min": "8.3.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-375ATEX",
+      "series": "370EX",
+      "family": "3xx",
+      "instant_min": "8.8.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "hazardous-location",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-375EX",
+      "series": "370EX",
+      "family": "3xx",
+      "instant_min": "8.3.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "hazardous-location",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-377",
+      "series": "370",
+      "family": "3xx",
+      "instant_min": "8.3.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-377EX",
+      "series": "370EX",
+      "family": "3xx",
+      "instant_min": "8.3.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "hazardous-location",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-387",
+      "series": "380",
+      "family": "3xx",
+      "instant_min": "8.4.0.0",
+      "instant_max": "8.10.0.x",
+      "wifi_generation": "Wi-Fi 5",
+      "wlan_bands": [
+        "5"
+      ],
+      "form_factor": "outdoor-bridge",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [
+        "60"
+      ],
+      "notes": [
+        "The manager treats 60 GHz as a bridge capability, not a WLAN SSID band."
+      ]
+    },
+    {
+      "model": "AP-503",
+      "series": "503",
+      "family": "5xx",
+      "instant_min": "8.11.1.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-503H",
+      "series": "500H",
+      "family": "5xx",
+      "instant_min": "8.7.1.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "hospitality",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-503R",
+      "series": "500R",
+      "family": "5xx",
+      "instant_min": null,
+      "instant_max": null,
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "remote",
+      "management_modes": [
+        "aos10"
+      ],
+      "common_wlan_profile": false,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-504",
+      "series": "500",
+      "family": "5xx",
+      "instant_min": "8.6.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-505",
+      "series": "500",
+      "family": "5xx",
+      "instant_min": "8.6.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-505H",
+      "series": "500H",
+      "family": "5xx",
+      "instant_min": "8.7.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "hospitality",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-514",
+      "series": "510",
+      "family": "5xx",
+      "instant_min": "8.4.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-515",
+      "series": "510",
+      "family": "5xx",
+      "instant_min": "8.4.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-518",
+      "series": "518",
+      "family": "5xx",
+      "instant_min": "8.7.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "hardened",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-534",
+      "series": "530",
+      "family": "5xx",
+      "instant_min": "8.5.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-535",
+      "series": "530",
+      "family": "5xx",
+      "instant_min": "8.5.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-555",
+      "series": "550",
+      "family": "5xx",
+      "instant_min": "8.5.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-565",
+      "series": "560",
+      "family": "5xx",
+      "instant_min": "8.7.1.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-565EX",
+      "series": "560",
+      "family": "5xx",
+      "instant_min": "8.7.1.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": [
+        "This exact EX variant is explicitly listed in the reviewed Aruba Central Supported Instant APs table; the consolidated Instant platform table omits the suffix variant. Representative hardware acceptance is required."
+      ]
+    },
+    {
+      "model": "AP-567",
+      "series": "560",
+      "family": "5xx",
+      "instant_min": "8.7.1.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-567EX",
+      "series": "560",
+      "family": "5xx",
+      "instant_min": "8.7.1.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": [
+        "This exact EX variant is explicitly listed in the reviewed Aruba Central Supported Instant APs table; the consolidated Instant platform table omits the suffix variant. Representative hardware acceptance is required."
+      ]
+    },
+    {
+      "model": "AP-574",
+      "series": "570",
+      "family": "5xx",
+      "instant_min": "8.7.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-575",
+      "series": "570",
+      "family": "5xx",
+      "instant_min": "8.7.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-575EX",
+      "series": "570",
+      "family": "5xx",
+      "instant_min": "8.7.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": [
+        "This exact EX variant is explicitly listed in the reviewed Aruba Central Supported Instant APs table; the consolidated Instant platform table omits the suffix variant. Representative hardware acceptance is required."
+      ]
+    },
+    {
+      "model": "AP-577",
+      "series": "570",
+      "family": "5xx",
+      "instant_min": "8.7.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-577EX",
+      "series": "570",
+      "family": "5xx",
+      "instant_min": "8.7.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": [
+        "This exact EX variant is explicitly listed in the reviewed Aruba Central Supported Instant APs table; the consolidated Instant platform table omits the suffix variant. Representative hardware acceptance is required."
+      ]
+    },
+    {
+      "model": "AP-584",
+      "series": "580",
+      "family": "5xx",
+      "instant_min": "8.10.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-585",
+      "series": "580",
+      "family": "5xx",
+      "instant_min": "8.10.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-585EX",
+      "series": "580",
+      "family": "5xx",
+      "instant_min": "8.10.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-587",
+      "series": "580",
+      "family": "5xx",
+      "instant_min": "8.10.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-587EX",
+      "series": "580",
+      "family": "5xx",
+      "instant_min": "8.10.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6",
+      "wlan_bands": [
+        "2.4",
+        "5"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-605H",
+      "series": "600H",
+      "family": "6xx",
+      "instant_min": "8.12.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "hospitality",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": [
+        "Dual-radio tri-band platform; only two bands operate concurrently."
+      ]
+    },
+    {
+      "model": "AP-605R",
+      "series": "600R",
+      "family": "6xx",
+      "instant_min": null,
+      "instant_max": null,
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "remote",
+      "management_modes": [
+        "aos10"
+      ],
+      "common_wlan_profile": false,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-615",
+      "series": "610",
+      "family": "6xx",
+      "instant_min": "8.11.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": [
+        "Flexible dual-radio tri-band platform; only two bands operate concurrently."
+      ]
+    },
+    {
+      "model": "AP-634",
+      "series": "630",
+      "family": "6xx",
+      "instant_min": "8.11.2.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-634A",
+      "series": "630A",
+      "family": "6xx",
+      "instant_min": null,
+      "instant_max": null,
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "aos10"
+      ],
+      "common_wlan_profile": false,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-635",
+      "series": "630",
+      "family": "6xx",
+      "instant_min": "8.9.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-635A",
+      "series": "630A",
+      "family": "6xx",
+      "instant_min": null,
+      "instant_max": null,
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "aos10"
+      ],
+      "common_wlan_profile": false,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-654",
+      "series": "650",
+      "family": "6xx",
+      "instant_min": "8.11.2.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-654A",
+      "series": "650A",
+      "family": "6xx",
+      "instant_min": null,
+      "instant_max": null,
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "aos10"
+      ],
+      "common_wlan_profile": false,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-655",
+      "series": "650",
+      "family": "6xx",
+      "instant_min": "8.10.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-655A",
+      "series": "650A",
+      "family": "6xx",
+      "instant_min": null,
+      "instant_max": null,
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "aos10"
+      ],
+      "common_wlan_profile": false,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-674",
+      "series": "670",
+      "family": "6xx",
+      "instant_min": "8.12.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-675",
+      "series": "670",
+      "family": "6xx",
+      "instant_min": "8.12.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-675EX",
+      "series": "670EX",
+      "family": "6xx",
+      "instant_min": "8.12.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "hazardous-location",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": [
+        "AOS-10 is not listed for this exact model in the reviewed AOS-10 supported-device table."
+      ]
+    },
+    {
+      "model": "AP-677",
+      "series": "670",
+      "family": "6xx",
+      "instant_min": "8.12.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-677EX",
+      "series": "670EX",
+      "family": "6xx",
+      "instant_min": "8.12.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "hazardous-location",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": [
+        "AOS-10 is not listed for this exact model in the reviewed AOS-10 supported-device table."
+      ]
+    },
+    {
+      "model": "AP-679",
+      "series": "670",
+      "family": "6xx",
+      "instant_min": "8.12.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-679EX",
+      "series": "670EX",
+      "family": "6xx",
+      "instant_min": "8.12.0.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 6E",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "hazardous-location",
+      "management_modes": [
+        "instant8"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": [
+        "AOS-10 is not listed for this exact model in the reviewed AOS-10 supported-device table."
+      ]
+    },
+    {
+      "model": "AP-721H",
+      "series": "720H",
+      "family": "7xx",
+      "instant_min": null,
+      "instant_max": null,
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "hospitality",
+      "management_modes": [
+        "aos10"
+      ],
+      "common_wlan_profile": false,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-723H",
+      "series": "720H",
+      "family": "7xx",
+      "instant_min": null,
+      "instant_max": null,
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "hospitality",
+      "management_modes": [
+        "aos10"
+      ],
+      "common_wlan_profile": false,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-725",
+      "series": "720",
+      "family": "7xx",
+      "instant_min": "8.13.3.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-725H",
+      "series": "720H",
+      "family": "7xx",
+      "instant_min": null,
+      "instant_max": null,
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "hospitality",
+      "management_modes": [
+        "aos10"
+      ],
+      "common_wlan_profile": false,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-734",
+      "series": "730",
+      "family": "7xx",
+      "instant_min": "8.13.3.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-734A",
+      "series": "730A",
+      "family": "7xx",
+      "instant_min": null,
+      "instant_max": null,
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "aos10"
+      ],
+      "common_wlan_profile": false,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-735",
+      "series": "730",
+      "family": "7xx",
+      "instant_min": "8.13.3.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-735A",
+      "series": "730A",
+      "family": "7xx",
+      "instant_min": null,
+      "instant_max": null,
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "aos10"
+      ],
+      "common_wlan_profile": false,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-745",
+      "series": "740",
+      "family": "7xx",
+      "instant_min": "8.13.3.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-754",
+      "series": "750",
+      "family": "7xx",
+      "instant_min": "8.13.3.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-754A",
+      "series": "750A",
+      "family": "7xx",
+      "instant_min": null,
+      "instant_max": null,
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "aos10"
+      ],
+      "common_wlan_profile": false,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-755",
+      "series": "750",
+      "family": "7xx",
+      "instant_min": "8.13.3.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-755A",
+      "series": "750A",
+      "family": "7xx",
+      "instant_min": null,
+      "instant_max": null,
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "indoor",
+      "management_modes": [
+        "aos10"
+      ],
+      "common_wlan_profile": false,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-763",
+      "series": "760",
+      "family": "7xx",
+      "instant_min": "8.13.3.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "hardened-indoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-764",
+      "series": "760",
+      "family": "7xx",
+      "instant_min": "8.13.3.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "hardened-outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-765",
+      "series": "760",
+      "family": "7xx",
+      "instant_min": "8.13.3.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "hardened-outdoor",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    },
+    {
+      "model": "AP-765EX",
+      "series": "760EX",
+      "family": "7xx",
+      "instant_min": "8.13.3.0",
+      "instant_max": "8.13.3.x",
+      "wifi_generation": "Wi-Fi 7",
+      "wlan_bands": [
+        "2.4",
+        "5",
+        "6"
+      ],
+      "form_factor": "hazardous-location",
+      "management_modes": [
+        "instant8",
+        "aos10"
+      ],
+      "common_wlan_profile": true,
+      "bridge_bands": [],
+      "notes": []
+    }
+  ]
+}

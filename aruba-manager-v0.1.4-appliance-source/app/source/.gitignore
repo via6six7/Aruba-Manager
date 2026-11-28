@@ -1,0 +1,15 @@
+.env
+.env.local
+.env.images
+secrets/*
+!secrets/.gitkeep
+*.tar.gz
+*.zip
+*.db
+*.sqlite*
+__pycache__/
+.pytest_cache/
+.coverage
+htmlcov/
+security/reports/*
+!security/reports/.gitkeep
