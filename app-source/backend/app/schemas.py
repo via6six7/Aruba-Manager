@@ -76,6 +76,12 @@ class CredentialProfileOut(APIModel):
     updated_at: datetime
 
 
+class CredentialRevealRequest(BaseModel):
+    """Re-entering the administrator's own password is required to show a stored device password."""
+
+    current_password: str = Field(min_length=1, max_length=256)
+
+
 class AccessPointCreate(BaseModel):
     address: IPvAnyAddress
     name: str | None = Field(default=None, max_length=128)

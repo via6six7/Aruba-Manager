@@ -1,0 +1,6 @@
+version 10.4.1.0-10.4.1
+wlan auth-server RadTest
+ ip 192.0.2.10
+ port 1812
+ acctport 1813
+ key REDACTED-PLACEHOLDER

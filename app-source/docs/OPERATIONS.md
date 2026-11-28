@@ -335,6 +335,17 @@ on it (a transaction with `commit apply`, read back, edit, rollback, remove). Th
 not compared, and the preview warns. The first SSID committed on a factory AP also makes the AP delete its own factory `SetMeUp` SSID and
 access rule; that is the AP's behaviour, not a deployment error.
 
+## Showing a stored device password, and the authentication-server check
+
+**Show password.** Device passwords that the manager generated (factory setup) exist only in its encrypted vault. On the Credentials page an administrator
+presses **Show password** and types their own password again; the stored password appears for 30 seconds. Every successful or refused attempt is in the audit
+log (without the password), five wrong passwords in ten minutes lock the function for that user for the rest of the window, and viewers never see the button.
+Rotate a device password you have shown if the screen could have been seen.
+
+**Authentication servers.** A WPA2-Enterprise profile names an authentication server. An AP accepts a name that does not exist, so the preview and the worker both
+check that the AP's configuration defines it (`wlan auth-server <name>`; the built-in `InternalServer` is always allowed). If the preview says
+`auth_server_missing`, define the server on the AP (or pick another) and take a new backup, because the preview reads the latest backup.
+
 ## Off-host copies
 
 The appliance's backups live in its own database. If the VM is lost they are lost with it, so

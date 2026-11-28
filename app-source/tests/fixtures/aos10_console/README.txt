@@ -19,3 +19,8 @@ Third batch (AP-325 on AOS 10.4.1.10 LSR, factory-fresh, 2026-11-22): ssid_profi
 (the passphrase value is replaced by a placeholder); commit_apply.txt shows the commit model and the `% Parse error` that `dot11v`
 caused. Findings: the first committed SSID makes the AP delete its factory 'SetMeUp' SSID and access rule, and a banner line
 ("Please change default password...") can lead the first command's output.
+
+Fourth batch (AP-325 on AOS 10.4.1.9, 2026-11-22): auth_server_stanza.txt is how the AP wrote a `wlan auth-server` block it was given over the CLI
+(ip, port, acctport, key; the key value is replaced by a placeholder). ssid_profile_enterprise.txt is the first 14 lines of the WPA2-Enterprise SSID block
+the application deployed to it (opmode wpa2-aes, auth-server RadTest); the rest of that block was not kept. The AP accepted an SSID pointing at a server
+that did not exist, which is why the application now checks.

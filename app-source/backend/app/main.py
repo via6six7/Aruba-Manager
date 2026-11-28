@@ -3,7 +3,7 @@ from __future__ import annotations
 import hmac
 import re
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response, status
@@ -57,6 +57,7 @@ from app.schemas import (
     AuditEventOut,
     BackupOut,
     CredentialProfileCreate,
+    CredentialRevealRequest,
     CredentialProfileOut,
     DashboardOut,
     DeploymentCreate,
@@ -127,7 +128,8 @@ from app.services.auth import (
     revoke_session,
 )
 from app.services.backups import decrypt_backup
-from app.services.credentials import DuplicateCredentialProfile, create_profile
+from app.crypto import CryptoBox
+from app.services.credentials import DuplicateCredentialProfile, create_profile, decrypt_password
 from app.services.jobs import enqueue_job
 from app.services.deployments import (
     DeploymentValidationError,
@@ -400,6 +402,65 @@ def add_credential_profile(
     except DuplicateCredentialProfile as exc:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+_REVEAL_WINDOW = timedelta(minutes=10)
+_REVEAL_MAX_REFUSALS = 5
+
+
+@app.post("/api/v1/credentials/{profile_id}/reveal")
+def reveal_credential_profile(
+    profile_id: str,
+    payload: CredentialRevealRequest,
+    auth: AuthContext = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    """Show a stored device password once, to an administrator who proves who they are again. Audited; never cached.
+
+    Device passwords that this manager generated (factory setup) exist nowhere else, and a console login needs them.
+    """
+    profile = db.get(CredentialProfile, profile_id)
+    if not profile:
+        raise HTTPException(status_code=404, detail="credential profile not found")
+    since = datetime.now(timezone.utc) - _REVEAL_WINDOW
+    refused = int(
+        db.scalar(
+            select(func.count(AuditEvent.id)).where(
+                AuditEvent.action == "credential_profile.reveal_refused",
+                AuditEvent.actor_user_id == auth.user.id,
+                AuditEvent.created_at > since,
+            )
+        )
+        or 0
+    )
+    if refused >= _REVEAL_MAX_REFUSALS:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="too many wrong passwords; try again in a few minutes")
+    if not verify_password(auth.user.password_hash, payload.current_password):
+        record_event(
+            db,
+            action="credential_profile.reveal_refused",
+            actor_user_id=auth.user.id,
+            object_type="credential_profile",
+            object_id=profile.id,
+            success=False,
+            details={"name": profile.name},
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="your password is incorrect")
+    secret = decrypt_password(profile, CryptoBox())
+    record_event(
+        db,
+        action="credential_profile.revealed",
+        actor_user_id=auth.user.id,
+        object_type="credential_profile",
+        object_id=profile.id,
+        details={"name": profile.name, "username": profile.username},
+    )
+    db.commit()
+    return JSONResponse(
+        {"name": profile.name, "username": profile.username, "password": secret},
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @app.delete("/api/v1/credentials/{profile_id}", status_code=204)

@@ -323,6 +323,22 @@
     </form>
   </dialog>
 
+  <dialog id="reveal-dialog">
+    <form id="reveal-form" class="dialog-card">
+      <div class="dialog-heading"><div><p class="eyebrow">Vault</p><h2>Show device password</h2></div><button type="button" class="icon-button" data-close="reveal" aria-label="Close">×</button></div>
+      <p id="reveal-lead" class="muted"></p>
+      <input id="reveal-id" type="hidden">
+      <label>Your own password<input id="reveal-password" type="password" required maxlength="256" autocomplete="current-password"></label>
+      <div id="reveal-result" class="hidden">
+        <p>User name: <code id="reveal-username"></code></p>
+        <p>Password: <code id="reveal-secret"></code> <button type="button" id="reveal-copy" class="secondary">Copy</button></p>
+        <p class="fine-print">It is hidden again in 30 seconds and when this window closes. Showing it is recorded in the audit log.</p>
+      </div>
+      <p id="reveal-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="reveal">Close</button><button type="submit" class="primary" id="reveal-submit">Show password</button></div>
+    </form>
+  </dialog>
+
   <dialog id="credential-dialog">
     <form id="credential-form" class="dialog-card wide">
       <div class="dialog-heading"><div><p class="eyebrow">Vault</p><h2>Add credential profile</h2></div><button type="button" class="icon-button" data-close="credential" aria-label="Close">×</button></div>

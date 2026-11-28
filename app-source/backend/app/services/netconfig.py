@@ -200,6 +200,22 @@ def _proxy(lines: list[str]) -> dict[str, Any]:
     return {"recognised": bool(lines), "server": server, "lines": entries}
 
 
+# The AP's own RADIUS server: valid in `auth-server` although the configuration prints no `wlan auth-server` block for it
+# (its show summary lists "InternalServer 127.0.0.1:1616" on a factory AP-325).
+BUILT_IN_AUTH_SERVERS = ("InternalServer",)
+
+
+def auth_server_defined(configuration: str, name: str | None) -> tuple[bool, list[str]]:
+    """Whether an SSID may reference ``name``: it is the built-in server or has a `wlan auth-server` block in this configuration.
+
+    Returns (defined, the names that are defined). An AP accepts `auth-server <anything>` without checking (seen on real AP-325s:
+    a WPA2-Enterprise SSID pointing at a server that does not exist was committed and verified as written), so the manager checks.
+    """
+    names = sorted({str(s["name"]) for s in analyze(configuration)["auth_servers"]} | set(BUILT_IN_AUTH_SERVERS))
+    wanted = (name or "").strip().strip('"').lower()
+    return (bool(wanted) and any(n.lower() == wanted for n in names), names)
+
+
 def analyze(configuration: str) -> dict[str, Any]:
     """Everything the Security and Network Services pages show, from one configuration text."""
     lines = normalize_lines(configuration or "")

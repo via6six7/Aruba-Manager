@@ -1,0 +1,16 @@
+version 10.4.1.0-10.4.1
+wlan ssid-profile EntGood
+ enable
+ index 0
+ type employee
+ essid EntGood-DELETE-ME
+ opmode wpa2-aes
+ max-authentication-failures 0
+ vlan 1
+ auth-server RadTest
+ rf-band all
+ captive-portal disable
+ dtim-period 1
+ broadcast-filter arp
+ g-min-tx-rate 12
+ a-min-tx-rate 12

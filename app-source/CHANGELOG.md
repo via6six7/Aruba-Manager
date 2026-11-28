@@ -1,8 +1,23 @@
 # Changelog
 
-## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.4, 2026-11-22)
+## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.5, 2026-11-22)
 
 The application release number stays 0.1.4.5 because the packaged installer binaries pin it; the package version changes. Migrations `0004_backups`, `0005_diagnostics`, `0006_sites`, `0007_observations` and `0008_factory_setup` add the schema.
+
+### Changed since v0.1.5.2-alpha.4 (found by running the packaged VM against three real AP-325s)
+
+- **Fixed: a WPA2-Enterprise profile could point at an authentication server that does not exist.** The AP accepts `auth-server <anything>` without
+  checking: a deliberately bad profile (`NoSuchServer`) was committed, read back as written, and reported as a success on all three APs, with no warning in
+  the preview. The preview now refuses an AP whose latest backup does not define the named server (`auth_server_missing`; the AP's built-in `InternalServer`
+  is always allowed), a deployment cannot be queued for it, and the worker checks again against the configuration it reads from the AP right before writing.
+  Verified on a real AP-325: the real `wlan auth-server` stanza is parsed, the bad profile is refused before anything is sent, a good one deploys with
+  `opmode wpa2-aes` and `auth-server <name>` read back, and removal returns the AP to its previous state. This is also the first time the Security page's
+  auth-server parsing has met a real stanza (`ip`, `port`, `acctport`, `key`), and it read it correctly.
+- **Added: Show password on the Credentials page.** Device passwords the manager generated during factory setup exist nowhere else, and a console login
+  needs them. `POST /api/v1/credentials/{id}/reveal` (administrators only, CSRF) shows one stored password after the administrator types their own
+  password again; it is audited without the password (`credential_profile.revealed`, `credential_profile.reveal_refused`), sent with `Cache-Control: no-store`,
+  refused with 429 after five wrong passwords in ten minutes, and the page hides it after 30 seconds and when the window closes.
+- Help: the deployments, credentials and jobs guides now say so.
 
 ### Changed since v0.1.5.2-alpha.3 (controller readiness, tested on real AP-325s)
 

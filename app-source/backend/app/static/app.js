@@ -619,6 +619,7 @@ async function loadCredentials() {
     );
     const actions = document.createElement('td');
     actions.className = 'row-actions';
+    if (canWrite()) actions.append(actionButton('Show password', 'reveal-credential', profile.id));
     if (canWrite()) actions.append(actionButton('Delete', 'delete-credential', profile.id, 'danger-button'));
     row.append(actions);
     body.append(row);
@@ -2047,6 +2048,7 @@ async function handleTableAction(event) {
       showToast('Access point deleted.');
       await loadPage('aps');
     }
+    if (action === 'reveal-credential') openRevealDialog(id);
     if (action === 'delete-credential' && window.confirm('Delete this unused credential profile?')) {
       await api(`/api/v1/credentials/${id}`, { method: 'DELETE' });
       showToast('Credential profile deleted.');
@@ -2127,8 +2129,64 @@ async function handlePasswordChange(event) {
   }
 }
 
+let revealTimer = null;
+
+function clearReveal() {
+  window.clearTimeout(revealTimer);
+  $('#reveal-secret').textContent = '';
+  $('#reveal-username').textContent = '';
+  $('#reveal-password').value = '';
+  $('#reveal-result').classList.add('hidden');
+}
+
+function openRevealDialog(id) {
+  const profile = state.credentials.find((item) => item.id === id);
+  if (!profile) return;
+  clearReveal();
+  $('#reveal-id').value = id;
+  $('#reveal-error').textContent = '';
+  $('#reveal-lead').textContent = `Profile "${profile.name}". Type your own password to show the device password stored for it. This is recorded in the audit log.`;
+  $('#reveal-dialog').showModal();
+}
+
+async function handleReveal(event) {
+  event.preventDefault();
+  $('#reveal-error').textContent = '';
+  try {
+    const result = await api(`/api/v1/credentials/${$('#reveal-id').value}/reveal`, {
+      method: 'POST',
+      body: JSON.stringify({ current_password: $('#reveal-password').value }),
+    });
+    $('#reveal-password').value = '';
+    $('#reveal-username').textContent = result.username;
+    $('#reveal-secret').textContent = result.password;
+    $('#reveal-result').classList.remove('hidden');
+    window.clearTimeout(revealTimer);
+    revealTimer = window.setTimeout(clearReveal, 30000);
+  } catch (error) {
+    $('#reveal-error').textContent = error.message;
+  }
+}
+
+async function copyRevealed() {
+  const text = $('#reveal-secret').textContent;
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('Password copied.');
+  } catch (_) {
+    const range = document.createRange();
+    range.selectNodeContents($('#reveal-secret'));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    showToast('Selected: press Ctrl+C to copy.');
+  }
+}
+
 function closeDialog(name) {
   const dialog = $(`#${name}-dialog`);
+  if (name === 'reveal') clearReveal();
   if (dialog?.open) dialog.close();
 }
 
@@ -2175,6 +2233,9 @@ function wireEvents() {
   $('#platform-filter').addEventListener('input', renderPlatformCatalog);
   $('#add-ap-form').addEventListener('submit', handleAddAp);
   $('#credential-form').addEventListener('submit', handleCredential);
+  $('#reveal-form').addEventListener('submit', handleReveal);
+  $('#reveal-dialog').addEventListener('close', clearReveal);
+  $('#reveal-copy').addEventListener('click', copyRevealed);
   $('#trust-form').addEventListener('submit', handleTrust);
   $('#wireless-form').addEventListener('submit', handleWirelessProfile);
   $('#deployment-form').addEventListener('submit', handleDeploymentSubmit);

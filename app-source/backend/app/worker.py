@@ -40,6 +40,7 @@ from app.services.observations import analyze_clients, parse_summary_facts, stor
 from app.schemas import CredentialProfileCreate
 from app.services.credentials import create_profile, decrypt_password
 from app.services.factory import device_login_profile_name, generate_device_password
+from app.services.netconfig import auth_server_defined
 from app.services.jobs import enqueue_job
 from app.settings import get_settings
 from app.wlan import dialect_for, state_hash, verify_profile_state
@@ -892,6 +893,14 @@ def _apply_target(
             assignment.status = "drifted"
             assignment.last_verified_at = datetime.now(timezone.utc)
             raise DeviceProtocolError("configuration drift detected during live preflight")
+
+    if deployment.operation == "apply" and desired.get("security_mode") == "wpa2-enterprise":
+        defined, known = auth_server_defined(configuration, desired.get("auth_server"))
+        if not defined:
+            # Checked against the configuration just read from the AP, before anything is written.
+            raise DeviceProtocolError(
+                f"the authentication server '{desired.get('auth_server')}' is not defined on this access point (it defines: {', '.join(known)})"
+            )
 
     target.previous_profile_existed = current is not None
     if current is not None:

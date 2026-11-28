@@ -1,4 +1,4 @@
-# Aruba Standalone Manager Installer v0.1.5.2-alpha.4
+# Aruba Standalone Manager Installer v0.1.5.2-alpha.5
 
 ## What is new in this package
 
@@ -13,7 +13,10 @@ adds, in the application (release 0.1.4.5; the number is pinned by the installer
 - **Security**, **Network Services** and **Guests & Clients**: read-only views, with live readings from the AP;
 - a searchable **Help & CLI guide** that labels every entry by how well it is verified.
 
-Since v0.1.5.2-alpha.3 (use this package instead): a factory-default AP can be set up from the trust dialog (new random management password, kept
+Since v0.1.5.2-alpha.4 (use this package instead): a WPA2-Enterprise profile naming an authentication server the AP does not define is refused (alpha.4 deployed it
+and reported success), and administrators can show a stored device password on the Credentials page (audited).
+
+Since v0.1.5.2-alpha.3: a factory-default AP can be set up from the trust dialog (new random management password, kept
 encrypted per AP), and an AP-325 on AOS 10.4.1.10 or 10.4.1.9 that is not set up in Central can be changed from here (SSID profiles with canary, verify and
 rollback), tested on one real AP of each release. The AP-315 is not covered yet.
 

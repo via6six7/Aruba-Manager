@@ -20,6 +20,7 @@ from app.models import (
 from app.platforms import assess_platform, identity_of, profile_compatibility
 from app.schemas import DeploymentCreate, DeploymentPreviewRequest
 from app.services.backups import decrypt_backup
+from app.services.netconfig import auth_server_defined
 from app.services.jobs import enqueue_job
 from app.services.wireless import decrypt_profile_passphrase, profile_to_state
 from app.settings import get_settings
@@ -144,6 +145,7 @@ def build_deployment_preview(
         failure: PreviewFailure | None = None
         current: dict[str, Any] | None = None
         assignment: ManagedSSIDAssignment | None = None
+        config: str | None = None
 
         assessment = (
             assess_platform(ap.model, ap.firmware_version, identity=identity_of(ap.device_data))
@@ -190,7 +192,17 @@ def build_deployment_preview(
 
         if failure is None and ap is not None:
             if request.operation == "apply":
-                if current is not None and assignment is None:
+                if desired.get("security_mode") == "wpa2-enterprise" and config is not None:
+                    defined, known = auth_server_defined(config, desired.get("auth_server"))
+                    if not defined:
+                        failure = PreviewFailure(
+                            "auth_server_missing",
+                            f"the authentication server '{desired.get('auth_server')}' is not defined on this access point "
+                            f"(its latest backup defines: {', '.join(known)}); define it on the AP first, or the SSID could not authenticate anyone",
+                        )
+                if failure is not None:
+                    pass
+                elif current is not None and assignment is None:
                     failure = PreviewFailure(
                         "unmanaged_profile_conflict",
                         "an unmanaged SSID profile with this name already exists; v0.1.4.5 will not adopt or overwrite it",
