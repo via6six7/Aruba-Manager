@@ -1,5 +1,19 @@
 # Upgrade to v0.1.4.5
 
+## Upgrading to package v0.1.5.2-alpha.1 from an earlier 0.1.4.5 package
+
+The application release number is unchanged, but this package adds four database migrations (`0004_backups`,
+`0005_diagnostics`, `0006_sites`, `0007_observations`). The migrate service applies them when the stack starts; they only
+add tables and columns and widen the job-type constraint, and they were exercised on a real PostgreSQL stack upgrading a
+database that held backups made by the previous code.
+
+1. Take a database backup (`scripts/backup-database.sh`) and make sure the master key is backed up separately.
+2. Replace the application source and rebuild the images as in section 5 below, then start the stack.
+3. Check `docker compose logs migrate` shows the four upgrades and that the web GUI loads.
+
+Downgrading below `0004` after using the new features discards their data (backup history labels, diagnostics bundles,
+sites and floor plans, live readings); keep the database backup from step 1.
+
 ## From v0.1.2
 
 v0.1.4.5 reuses the v0.1.2 PostgreSQL volume and encryption master key. Migration `0003_v013_platform_catalog` adds compatibility fields to existing AP records.

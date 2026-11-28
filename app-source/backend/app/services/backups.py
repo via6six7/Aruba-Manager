@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -8,6 +9,8 @@ from sqlalchemy.orm import Session
 from app.crypto import CryptoBox
 from app.models import AccessPoint, ConfigBackup, new_id
 from app.settings import get_settings
+
+logger = logging.getLogger("aruba-manager-backups")
 
 
 def create_backup(
@@ -38,6 +41,16 @@ def create_backup(
     )
     db.add(backup)
     db.flush()
+    # Change attribution and off-host marking are best effort: a problem in them must never
+    # cost the operator the backup itself, so they run in a savepoint and failures are logged.
+    try:
+        from app.services.backup_history import analyze_new_backup, mark_for_off_host_copy
+
+        with db.begin_nested():
+            analyze_new_backup(db, ap=ap, backup=backup, plaintext=configuration, crypto=box)
+            mark_for_off_host_copy(db, backup)
+    except Exception:
+        logger.exception("backup %s was stored but its change analysis failed", backup_id)
     return backup
 
 

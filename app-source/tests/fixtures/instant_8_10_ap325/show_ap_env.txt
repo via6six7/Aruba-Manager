@@ -1,0 +1,11 @@
+
+Antenna Type:Internal
+Need USB field:Yes
+name:AP325-LAB-01
+ipaddr:198.51.100.25
+netmask:255.255.255.0
+gatewayip:198.51.100.1
+dnsip:198.51.100.10
+uap_controller_less:1
+iap_conductor:1
+

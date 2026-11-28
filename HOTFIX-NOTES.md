@@ -43,6 +43,11 @@ request for the GUI wedged the process.
 - **Tests (installer):** Go tests cover the external probe (GUI returns 503,
   wrong document, API stops answering after the GUI request) and execute the
   guest's real health loop in bash with a stubbed `curl` (Unix build hosts only).
+- **Test portability:** the guest proxy-parser test no longer fails on Windows hosts
+  where `python3` is the Microsoft Store alias stub. It runs each candidate interpreter
+  before trusting it, falls back to `python`, and skips only if none works. The
+  launcher's source-fallback build runs `go test`, so this removes a way for that
+  fallback to fail on such machines. Test-only change; the executables are unaffected.
 - Package version, ISO volume label, UI version strings, launchers, and notes were
   updated. The embedded application release is unchanged (`0.1.4.5`), consistent
   with earlier hotfixes. The Windows executables were rebuilt (see

@@ -1,0 +1,4 @@
+
+Antenna Type:Internal
+IoT Antenna Type:Internal
+Need USB field:Yes

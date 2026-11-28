@@ -125,9 +125,90 @@ class AccessPointOut(APIModel):
     device_data: dict[str, Any]
     last_seen_at: datetime | None
     last_backup_at: datetime | None
+    backup_enabled: bool = True
     last_error: str | None
     created_at: datetime
     updated_at: datetime
+
+
+class BackupSchedulerOut(BaseModel):
+    enabled: bool
+    interval_hours: int
+    last_tick_at: datetime | None
+    stale: bool
+
+
+class OffHostSummaryOut(BaseModel):
+    enabled: bool
+    kind: str | None
+    pending: int
+    failed: int
+    last_success_at: datetime | None
+    last_error: str | None
+
+
+class BackupSummaryOut(BaseModel):
+    last_success_at: datetime | None
+    failures_24h: int
+    access_points_failing: int
+    access_points_overdue: int
+    access_points_never_backed_up: int
+    changed_outside_manager_7d: int
+    scheduler: BackupSchedulerOut
+    off_host: OffHostSummaryOut
+
+
+class BackupStatusRowOut(BaseModel):
+    access_point_id: str
+    name: str | None
+    address: str
+    backup_enabled: bool
+    state: Literal["ok", "never", "failing", "overdue", "disabled", "needs_trust"]
+    last_success_at: datetime | None
+    last_failure_at: datetime | None
+    last_failure_message: str | None
+    next_due_at: datetime | None
+
+
+class ExportTargetOut(BaseModel):
+    enabled: bool
+    kind: Literal["sftp", "local"] | None
+    settings: dict[str, Any]
+    has_secret: bool
+    last_success_at: datetime | None
+    last_error: str | None
+    pending: int = 0
+    failed: int = 0
+
+
+class BackupPolicyOut(BaseModel):
+    schedule_enabled: bool
+    interval_hours: int
+    scheduler_last_tick_at: datetime | None
+    retention_per_ap: int
+    export: ExportTargetOut
+
+
+class BackupPolicyUpdate(BaseModel):
+    schedule_enabled: bool
+    interval_hours: int = Field(ge=1, le=168)
+
+
+class ExportTargetUpdate(BaseModel):
+    kind: Literal["sftp", "local"]
+    enabled: bool = True
+    settings: dict[str, Any] = Field(default_factory=dict)
+    # Never returned. Omit to keep the stored secret when the target's kind and auth are unchanged.
+    secret: str | None = Field(default=None, max_length=16384)
+
+
+class ExportProbeRequest(BaseModel):
+    host: str = Field(min_length=1, max_length=253)
+    port: int = Field(default=22, ge=1, le=65535)
+
+
+class BackupEnabledUpdate(BaseModel):
+    enabled: bool
 
 
 class DashboardOut(BaseModel):
@@ -144,6 +225,7 @@ class DashboardOut(BaseModel):
     assignments_drifted: int = 0
     access_points_write_eligible: int = 0
     access_points_read_only: int = 0
+    backup_health: BackupSummaryOut | None = None
 
 
 class PlatformModelOut(BaseModel):
@@ -199,6 +281,12 @@ class BackupOut(APIModel):
     reason: str
     created_by: str | None
     created_at: datetime
+    change_source: str | None = None
+    diff_added: int | None = None
+    diff_removed: int | None = None
+    export_status: str | None = None
+    exported_at: datetime | None = None
+    export_error: str | None = None
 
 
 class AuditEventOut(APIModel):
@@ -503,3 +591,271 @@ class ManagedSSIDAssignmentOut(APIModel):
 
 
 LoginResponse.model_rebuild()
+
+
+# ---------------------------------------------------------------------------
+# Diagnostics
+# ---------------------------------------------------------------------------
+
+
+class FindingOut(BaseModel):
+    code: str
+    severity: Literal["critical", "warning", "info"]
+    title: str
+    detail: str
+    evidence: str | None = None
+
+
+class DiagnosticCommandOut(BaseModel):
+    command: str
+    status: Literal["ok", "truncated", "error", "timeout", "failed", "skipped"]
+    bytes: int
+    seconds: float | None = None
+    message: str | None = None
+
+
+class DiagnosticBundleOut(BaseModel):
+    id: str
+    access_point_id: str
+    profile: Literal["snapshot", "full"]
+    state: Literal["complete", "partial"]
+    source_protocol: Literal["rest", "ssh"]
+    model: str | None
+    firmware_version: str | None
+    commands: list[DiagnosticCommandOut]
+    plaintext_size: int
+    stored_size: int
+    created_by: str | None
+    created_at: datetime
+
+
+class DiagnosticCollectingOut(BaseModel):
+    job_id: str
+    status: str
+
+
+class DiagnosticApOut(BaseModel):
+    access_point_id: str
+    name: str | None
+    address: str
+    model: str | None
+    firmware_version: str | None
+    status: str
+    last_seen_at: datetime | None
+    worst: Literal["critical", "warning", "info", "ok"]
+    findings: list[FindingOut]
+    last_bundle: DiagnosticBundleOut | None
+    collecting: DiagnosticCollectingOut | None
+
+
+class CollectionProfileOut(BaseModel):
+    profile: Literal["snapshot", "full"]
+    label: str
+    description: str
+    commands: list[str]
+    slow: bool
+
+
+class DiagnosticsOverviewOut(BaseModel):
+    generated_at: datetime
+    retention_per_ap: int
+    counts: dict[str, int]
+    profiles: list[CollectionProfileOut]
+    access_points: list[DiagnosticApOut]
+
+
+class DiagnosticCollectRequest(BaseModel):
+    profile: Literal["snapshot", "full"] = "snapshot"
+
+
+class DiagnosticExportRequest(BaseModel):
+    mode: Literal["masked", "raw"] = "masked"
+
+
+# ---------------------------------------------------------------------------
+# Sites, floors and RF planning layouts
+# ---------------------------------------------------------------------------
+
+
+def _clean_name(value: str) -> str:
+    value = value.strip()
+    if not value or any(ord(ch) < 32 for ch in value):
+        raise ValueError("must not be empty or contain control characters")
+    return value
+
+
+class SiteCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    address: str | None = Field(default=None, max_length=256)
+    notes: str | None = Field(default=None, max_length=2000)
+
+    _name = field_validator("name")(_clean_name)
+
+
+class SiteUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    address: str | None = Field(default=None, max_length=256)
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("name")
+    @classmethod
+    def _n(cls, value):
+        return None if value is None else _clean_name(value)
+
+
+class BuildingCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    notes: str | None = Field(default=None, max_length=2000)
+
+    _name = field_validator("name")(_clean_name)
+
+
+class BuildingUpdate(SiteUpdate):
+    address: None = None
+
+
+class FloorCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    level: int = Field(default=0, ge=-20, le=200)
+    notes: str | None = Field(default=None, max_length=2000)
+
+    _name = field_validator("name")(_clean_name)
+
+
+class FloorUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    level: int | None = Field(default=None, ge=-20, le=200)
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("name")
+    @classmethod
+    def _n(cls, value):
+        return None if value is None else _clean_name(value)
+
+
+_ID = Field(min_length=1, max_length=36, pattern=r"^[A-Za-z0-9_-]+$")
+_COORD = Field(ge=0, le=16000, allow_inf_nan=False)
+_DBM = Field(ge=-120, le=60, allow_inf_nan=False)
+
+
+class WallIn(BaseModel):
+    id: str = _ID
+    x1: float = _COORD
+    y1: float = _COORD
+    x2: float = _COORD
+    y2: float = _COORD
+    material: str
+
+    @model_validator(mode="after")
+    def _check(self):
+        from app.services.floorplans import MATERIALS
+
+        if self.material not in MATERIALS:
+            raise ValueError(f"unknown wall material: {self.material}")
+        if ((self.x1 - self.x2) ** 2 + (self.y1 - self.y2) ** 2) ** 0.5 < 1:
+            raise ValueError("a wall must be at least 1 px long")
+        return self
+
+
+class PlacedApIn(BaseModel):
+    id: str = _ID
+    label: str = Field(min_length=1, max_length=64)
+    x: float = _COORD
+    y: float = _COORD
+    access_point_id: str | None = Field(default=None, max_length=36)
+    eirp_24: float = _DBM
+    eirp_5: float = _DBM
+    eirp_6: float = _DBM
+    on_24: bool = True
+    on_5: bool = True
+    on_6: bool = False
+
+    _label = field_validator("label")(_clean_name)
+
+
+class ZoneIn(BaseModel):
+    id: str = _ID
+    name: str = Field(min_length=1, max_length=64)
+    kind: Literal["coverage", "exclude"] = "coverage"
+    min_rssi: float = Field(default=-67.0, ge=-100, le=-30, allow_inf_nan=False)
+    band: Literal["any", "24", "5", "6"] = "any"
+    points: list[tuple[float, float]] = Field(min_length=3, max_length=64)
+
+    _name = field_validator("name")(_clean_name)
+
+    @field_validator("points")
+    @classmethod
+    def _points(cls, points):
+        for x, y in points:
+            if not (0 <= x <= 16000 and 0 <= y <= 16000) or x != x or y != y:
+                raise ValueError("zone points must lie on the plan")
+        return points
+
+
+class LayoutParams(BaseModel):
+    exponent: float = Field(default=3.0, ge=1.5, le=6.0, allow_inf_nan=False)
+
+
+class LayoutSave(BaseModel):
+    revision: int = Field(ge=1)
+    params: LayoutParams = LayoutParams()
+    walls: list[WallIn] = Field(default_factory=list, max_length=3000)
+    aps: list[PlacedApIn] = Field(default_factory=list, max_length=200)
+    zones: list[ZoneIn] = Field(default_factory=list, max_length=100)
+
+
+class ScaleSet(BaseModel):
+    x1: float = _COORD
+    y1: float = _COORD
+    x2: float = _COORD
+    y2: float = _COORD
+    meters: float = Field(gt=0, le=2000, allow_inf_nan=False)
+
+
+class FloorSummaryOut(BaseModel):
+    id: str
+    name: str
+    level: int
+    has_plan: bool
+    scale_set: bool
+    walls: int
+    aps: int
+    zones: int
+    revision: int
+
+
+class BuildingTreeOut(BaseModel):
+    id: str
+    name: str
+    notes: str | None
+    floors: list[FloorSummaryOut]
+
+
+class SiteTreeOut(BaseModel):
+    id: str
+    name: str
+    address: str | None
+    notes: str | None
+    buildings: list[BuildingTreeOut]
+
+
+class FloorOut(BaseModel):
+    id: str
+    building_id: str
+    building_name: str
+    site_id: str
+    site_name: str
+    name: str
+    level: int
+    notes: str | None
+    has_plan: bool
+    plan_mime: str | None
+    plan_width: int | None
+    plan_height: int | None
+    plan_size: int | None
+    plan_sha256: str | None
+    plan_updated_at: datetime | None
+    scale_px_per_m: float | None
+    layout: dict[str, Any]
+    revision: int
+    updated_at: datetime

@@ -30,6 +30,53 @@ def normalize_cli_output(value: str, command: str | None = None) -> str:
     return "\n".join(cleaned).strip()
 
 
+_CLI_REJECTION = re.compile(
+    r"(?i)^\s*(?:%\s*(?:invalid|unknown|error|incomplete|ambiguous|parse error)"
+    r"|(?:error|invalid input(?: detected)?|unknown command|command not found|command failed|incomplete command"
+    r"|ambiguous command|parse error)\b)"
+)
+
+
+def clean_raw_output(value: str, command: str) -> str:
+    """Diagnostics-grade cleanup: ANSI codes, CR/LF, and the echo of ``command``; nothing else.
+
+    ``normalize_cli_output`` also drops every short line that ends in ``#`` or ``>`` (it assumes those
+    are prompts), which is right for configuration and wrong for a support bundle, where such lines
+    are ordinary content. Here only the first echo of the command and a leading REST "COMMAND=" /
+    "cli output:" wrapper are removed.
+    """
+    text = _ANSI_RE.sub("", value).replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.split("\n")
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    if lines and lines[0].strip().startswith("COMMAND="):
+        lines.pop(0)
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    if lines and lines[0].strip().lower() in {"cli output:", "cli output"}:
+        lines.pop(0)
+    elif lines and lines[0].strip().lower().startswith("cli output:"):
+        lines[0] = lines[0].split(":", 1)[1].lstrip()
+    if lines and lines[0].strip().lower() == command.strip().lower():
+        lines.pop(0)
+    return "\n".join(line.rstrip() for line in lines).strip("\n")
+
+
+def cli_rejection(text: str) -> str | None:
+    """The line where the CLI refused the command, if it did. Only the first lines are examined: a
+    refusal is printed immediately, and long output legitimately contains lines starting with "Error"."""
+    seen = 0
+    for line in text.split("\n"):
+        if not line.strip():
+            continue
+        if _CLI_REJECTION.search(line):
+            return line.strip()[:200]
+        seen += 1
+        if seen >= 4:
+            break
+    return None
+
+
 def first_match(patterns: list[str], text: str, flags: int = re.IGNORECASE | re.MULTILINE) -> str | None:
     for pattern in patterns:
         match = re.search(pattern, text, flags)
@@ -40,12 +87,25 @@ def first_match(patterns: list[str], text: str, flags: int = re.IGNORECASE | re.
     return None
 
 
-def parse_model(text: str) -> str | None:
+_MODEL_FROM_VERSION_RE = re.compile(r"\(\s*MODEL\s*:\s*(?:(?:IAP|AP)[-_ ]?)?([0-9]{3}[A-Z0-9]{0,8})\s*\)", re.IGNORECASE)
+
+
+def parse_model_from_version(text: str | None) -> str | None:
+    """The authoritative model: the "ArubaOS (MODEL: 325), Version ..." line of `show version`."""
+    match = _MODEL_FROM_VERSION_RE.search(text or "")
+    return normalize_model(match.group(1)) if match else None
+
+
+def parse_model(text: str, *, strict: bool = False) -> str | None:
+    """Find a model in free text. ``strict`` skips the generic "AP-ddd anywhere" pattern, which also
+    matches AP names, hostnames and SSID names, so it must never be trusted for a device's identity."""
     patterns = [
         r"\b(?:IAP|AP)[-_ ]?([0-9]{3}[A-Z0-9]{0,8})\b",
         r"\b(?:AP\s+)?MODEL\s*[:=]\s*(?:(?:IAP|AP)[-_ ]?)?([0-9]{3}[A-Z0-9]{0,8})\b",
         r"\b([0-9]{3}[A-Z0-9]{0,8})\s*\((?:indoor|outdoor|hospitality|remote|hardened)[^)]*\)",
     ]
+    if strict:
+        patterns = patterns[1:]
     for pattern in patterns:
         match = re.search(pattern, text, re.IGNORECASE)
         if match:
@@ -281,16 +341,150 @@ def parse_wlans(config: str) -> list[dict[str, Any]]:
     return result
 
 
+_PAIR_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 _/.\-]*?)\s*:\s*(.*?)\s*$")
+_IPV4_RE = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
+
+
+def _pairs(text: str | None) -> dict[str, str]:
+    """"Key   :value" lines (the layout of show summary / ap-env / swarm state) as {lower-case key: value}."""
+    pairs: dict[str, str] = {}
+    for line in (text or "").splitlines():
+        match = _PAIR_RE.match(line)
+        if match:
+            pairs.setdefault(match.group(1).strip().lower(), match.group(2).strip())
+    return pairs
+
+
+def _flag(value: str | None) -> bool | None:
+    if value is None:
+        return None
+    lowered = value.strip().lower()
+    if lowered in {"1", "yes", "true", "enable", "enabled"}:
+        return True
+    if lowered in {"0", "no", "false", "disable", "disabled"}:
+        return False
+    return None
+
+
+_TABLE_TITLE_RE = re.compile(r"^\s*(\d+)\s+(.+?)\s*$")
+
+
+def parse_titled_table(text: str | None, title_pattern: str) -> list[dict[str, str]]:
+    """Parse a table printed as "<N> <Title>" / rule / header / rule / N rows.
+
+    Columns are cut at the starts of the dash runs under the header, because cells can be blank (an
+    empty "Uplink Port" would shift every later value if the row were split on whitespace). The title
+    states how many rows follow, which is also how the end of the table is known. Keys are the header
+    names lower-cased with non-alphanumerics collapsed to "_" ("Serial #" -> "serial").
+    """
+    lines = (text or "").splitlines()
+    for index, line in enumerate(lines):
+        title = _TABLE_TITLE_RE.match(line)
+        if not title or not re.fullmatch(title_pattern, title.group(2), re.IGNORECASE):
+            continue
+        if index + 3 >= len(lines) or not re.fullmatch(r"-+", lines[index + 1].strip()):
+            continue
+        header, rule = lines[index + 2], lines[index + 3]
+        starts = [match.start() for match in re.finditer(r"-+", rule)]
+        if not starts or rule.replace("-", "").strip():
+            continue
+        ends = starts[1:] + [None]
+        names = [re.sub(r"[^a-z0-9]+", "_", header[a:b].strip().lower()).strip("_") for a, b in zip(starts, ends)]
+        rows = []
+        for raw in lines[index + 4 : index + 4 + int(title.group(1))]:
+            rows.append({name: raw[a:b].strip() for name, a, b in zip(names, starts, ends)})
+        return rows
+    return []
+
+
+def parse_cluster_members(show_aps: str | None) -> list[dict[str, Any]]:
+    """The access points `show aps` lists. Layout read from real output of single-AP clusters only:
+    multi-AP behaviour (member ordering, which row carries the conductor marker) is unverified."""
+    members: list[dict[str, Any]] = []
+    for row in parse_titled_table(show_aps, r"Access Points?"):
+        ip = row.get("ip_address", "")
+        model = re.match(r"^([0-9]{3}[A-Z0-9]{0,8})\s*\(", row.get("type", ""))
+        clients = row.get("clients", "")
+        member = {
+            "name": row.get("name"),
+            "ip": ip.rstrip("*") if ip.rstrip("*") not in {"", "0.0.0.0"} else None,
+            "ip_starred": ip.endswith("*") or None,
+            "mode": row.get("mode"),
+            "clients": int(clients) if clients.isdigit() else None,
+            "model": normalize_model(model.group(1)) if model else None,
+            "serial": row.get("serial"),
+            "config_id": row.get("config_id"),
+            "config_checksum": row.get("config_csum"),
+            "age": row.get("age"),
+            "hierarchy_mode": row.get("hierarchy_mode"),
+            "crash_info": row.get("crash_info"),
+        }
+        members.append({key: value for key, value in member.items() if value not in (None, "", "--")})
+    return members
+
+
+def parse_identity(outputs: dict[str, str]) -> dict[str, Any]:
+    """Operating-mode and cluster identity facts, read from the command that states each one.
+
+    Written against real output from an AP-325 on Instant 8.10.0.24 (one conductor AP). Fields that
+    are absent stay absent; nothing is guessed. ``managed_via`` is the raw "Managed Via" value.
+    The "Domain" line of show summary is deliberately NOT read as a regulatory domain: it is
+    unclear what it holds, and a wrong country/regulatory value is worse than none.
+    """
+    version_text = outputs.get("show version", "")
+    version, summary = _pairs(version_text), _pairs(outputs.get("show summary"))
+    env, swarm = _pairs(outputs.get("show ap-env")), _pairs(outputs.get("show swarm state"))
+    uptime = re.search(r"^AP uptime is (.+)$", version_text, re.IGNORECASE | re.MULTILINE)
+    vc_ip = summary.get("vc ip address")
+    classes = [row["name"] for row in parse_titled_table(outputs.get("show summary"), r"AP Class(?:es)?") if row.get("name")]
+    members = parse_cluster_members(outputs.get("show aps"))
+    identity: dict[str, Any] = {
+        "name": env.get("name") or summary.get("name"),
+        "ap_ip": env.get("ipaddr") if _IPV4_RE.match(env.get("ipaddr", "")) else None,
+        "vc_ip": vc_ip if vc_ip and _IPV4_RE.match(vc_ip) and vc_ip != "0.0.0.0" else None,
+        "managed_via": summary.get("managed via"),
+        "aruba_central": summary.get("aruba central"),
+        "airwave": summary.get("airwave"),
+        "controller_less": _flag(env.get("uap_controller_less")),
+        "conductor": _flag(env.get("iap_conductor")),
+        "swarm_state": swarm.get("ap swarm state"),
+        "factory_default": _flag(swarm.get("factory default status")),
+        "config_in_flash": _flag(swarm.get("config in flash")),
+        "fips_mode": version.get("fips mode"),
+        "uptime": uptime.group(1).strip() if uptime else None,
+        "reboot_cause": version.get("reboot cause") or version.get("reboot time and cause"),
+        "antenna_type": env.get("antenna type"),
+        # AP/image class as `show summary` lists it ("1 AP Class": Hercules). One class means the answer is
+        # unambiguous; a mixed cluster lists several and none is singled out.
+        "ap_classes": classes or None,
+        "ap_class": classes[0] if len(classes) == 1 else None,
+        "config_sync": _flag(summary.get("config sync status")),
+        "config_dirty": _flag(summary.get("configuration dirty")),
+        "factory_ssid": summary.get("factory ssid"),
+        "image_server_state": summary.get("image server state"),
+        "image_server_message": summary.get("image server message"),
+        "cluster_members": members or None,
+    }
+    return {key: value for key, value in identity.items() if value not in (None, "")}
+
+
 def parse_discovery(outputs: dict[str, str], protocol: str) -> dict[str, Any]:
     combined = "\n".join(outputs.values())
     configuration = outputs.get("show running-config", "")
+    version_text = outputs.get("show version", "")
+    # Identity comes from the command that states it. Searching the joined output of every command
+    # (including the running configuration, where SSID and AP names live) let a name such as
+    # "AP515-LOBBY" override the real "ArubaOS (MODEL: 325)" line.
+    model = parse_model_from_version(version_text) or parse_model(
+        "\n".join(filter(None, [version_text, outputs.get("show aps", "")])), strict=True
+    )
     return {
         "protocol": protocol,
-        "name": parse_hostname(combined),
-        "model": parse_model(combined),
+        "name": parse_hostname(outputs.get("show summary", "")) or parse_hostname(combined),
+        "model": model,
         "serial_number": parse_serial(combined),
         "mac_address": parse_mac(combined),
-        "firmware_version": parse_version(combined),
+        "firmware_version": parse_version(version_text) or parse_version(combined),
         "client_count": parse_client_count(outputs.get("show summary", combined)),
         "wlans": parse_wlans(configuration),
     }

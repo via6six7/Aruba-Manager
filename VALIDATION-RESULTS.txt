@@ -1,52 +1,60 @@
-ARUBA MANAGER v0.1.5.1-alpha.2 VALIDATION RESULTS
-Generated: 2026-11-20
-Embedded application: v0.1.4.5 (release number unchanged; application-source files changed)
+ARUBA MANAGER v0.1.5.2-alpha.1 VALIDATION RESULTS
+Generated: 2026-11-21
+Embedded application: v0.1.4.5 (release number unchanged; application source changed substantially)
+Built on: v0.1.5.1-alpha.2 (web GUI freeze fix), which this package keeps.
 
 PASSED
-- gofmt across installer source
-- go vet ./... for linux/amd64, windows/amd64, and windows/arm64 (Go 1.27.3)
-- go test ./... on linux/amd64 (72 Go test functions, all passing)
-- go test compiled for Windows and executed natively on a Windows workstation:
-  70 passed, 1 skipped (the bash-execution test is Unix-only by design), 1 failed
-  (TestGuestProxyParserRejectsHostileConfiguration: python3 on that machine's PATH is
-  the Microsoft Store alias stub, "Python was not found"; the identical failure occurs
-  with the unmodified v0.1.4.14-alpha.1 source, so it is environmental, not a regression)
-- scripts/verify.sh: pytest 61 passed (59 existing + 2 new regression tests), migration
-  chain 0001 -> 0002 -> 0003, Python compileall, node --check of the GUI, bash -n for every
-  script, sh -n for db/entrypoint.sh, platform catalog validation (97 models), compose and
-  release static validation, bootstrap/preflight/secret-rotation validation
-- new application regression tests FAIL against the previous middleware (one of them by
-  freezing, so it runs in a subprocess with a hard timeout) and PASS with the fix
-- mutation check: reverting the installer and guest readiness gates to "/readyz only"
-  makes every new installer test fail
-- installer UI smoke workflow: UI_SMOKE_PASS
-- full-stack Docker test (real TLS, PostgreSQL, API, worker; Starlette 1.10.0, uvicorn
-  0.54.0, FastAPI 0.162.0):
-    * control, previous image: /readyz OK, first GUI request hangs, every later request
-      times out, API container at about 100% CPU (reproduces the live failure)
-    * this package's application code: GUI, /app.js, /styles.css and /readyz all 200,
-      20/20 mixed requests 200, sign-in -> forced password change -> dashboard, plus
-      eight API list endpoints 200, platform catalog 97 models, API at about 0.2% CPU,
-      no errors in the API log
-  (The test image was the existing local image with this package's application/ directory
-  copied over it; the unchanged Dockerfile build path was not re-run.)
-- embedded application SHA-256 manifest verification (95 files)
-- deterministic application archive reproduced and compared by the packaging tool;
-  archive SHA-256 sidecar verified
-- Windows AMD64 and ARM64 executables rebuilt with Go 1.27.3: PE machine 0x8664 / 0xAA64,
-  GUI subsystem; a fresh rebuild from the final source is bit-identical to the packaged
-  executables; source fingerprints match for both
+- gofmt across installer source: no unformatted files
+- go vet ./... for linux/amd64, windows/amd64 and windows/arm64 (Go 1.27.3)
+- go test ./... on linux/amd64: 72 Go test functions, all passing (they verify the application source against its manifest)
+- Windows AMD64 and ARM64 executables rebuilt with Go 1.27.3 (-trimpath -buildvcs=false -s -w -H=windowsgui,
+  main.version=0.1.5.2-alpha.1, main.commit=packaged-prebuilt): PE machine 0x8664 / 0xAA64, GUI subsystem; a second build from the
+  same source is bit-identical; each executable contains the new version string and no trace of the old one
+- application tests (scripts/verify.sh steps, run through an equivalent environment): 370 pytest passed, including
+    backups/scheduler/off-host copies, diff, identity parsing against two real AP-325 captures, diagnostics collector against an
+    in-process SSH server imitating an Aruba CLI, sites/floor plans API, the heat-map maths (run under node against hand-computed
+    values), the security/network-config analysis, live-reading parsers, the help content and search (under node), and static-asset
+    and Content-Security-Policy guards; Python compileall; node --check of every browser script; bash -n of every script
+- mutation checks: deliberately broken copies of the scheduler/diff, collector, masking, API permission, RF maths, analysis, parser and
+  search code were each caught by at least one test (several gaps found this way were fixed before packaging)
+- headless-browser run of the REAL web GUI scripts with stubbed API data: 37 scenarios (dashboard, backups, diagnostics, sites and
+  floor editor with drawing/scale/save, security, network services, guests and clients, help), zero JavaScript errors, no secret value
+  present in any rendered page, viewer role read-only
+- real-stack Docker tests on PostgreSQL with a worker container (derived image = the existing application image with this
+  package's application/ and alembic/ copied over it), each upgrading a database that held legacy backups made by the previous code:
+    * migration chain 0003 -> 0004 -> 0005 -> 0006 -> 0007 applied
+    * diagnostics: 16/16 checks (real SSH from the worker to an imitation CLI, 2 MiB of prompt-lookalike output intact, masking,
+      raw/masked downloads audited, retention)
+    * sites and maps: 19/19 (3 MiB plan through the real HTTPS server, byte-identical round trip, size limits, revision guard,
+      cascade delete)
+    * help and static assets: 7/7 (every new script served under the strict CSP, help content complete inside the image)
+    * live readings: 11/11 (real show summary capture parsed, planted secret never stored, client table parsed, client data absent
+      from the AP list, jobs and audit log)
+    No traceback in the API or worker logs in any run.
+- application source manifest (143 listed files), archive (144 with the manifest) and fingerprints regenerated and verified by the packaging tools
+- the finished archives were extracted fresh into empty directories and checked: the .tar.gz, the .zip and the source tree are
+  byte-identical (199 files, script permissions kept); the packaging tools report every list, the application archive and both
+  fingerprints as matching; the embedded application archive's 143 manifest entries verify and the full application test suite
+  (370 tests) passes when run from that extraction, which is exactly what the VM builds from
+- on a Windows workstation, from the extracted ZIP on a long path: Verify-Package.ps1 verified 198 files with no unmanifested files;
+  the launcher's own Get-SourceFingerprint function reproduces the stamped fingerprint for both architectures (so the prebuilt
+  executables are used); the installer tests compiled for Windows and run natively: 71 passed, 1 skipped (the bash-execution test is
+  Unix-only by design), 0 failed
 
 NOT PERFORMED
-- live Proxmox install from this package
+- a live Proxmox install from this package (the installer logic is unchanged apart from its version label)
+- a real NAS for off-host copies; a multi-AP Instant cluster; an AP-315 or AP-535
+- real running-configuration output (the Security / Network Services configuration sections use documented stanza names tested on
+  synthetic configurations) and real `show clients` output (the client table is read by its header row and falls back to raw text)
+- support-bundle collection over REST on a real AP
+- any comparison of the predicted heat map with a site survey
 - Authenticode signing and a rebuild on an approved release host
 - execution of the new executables under Windows Defender / SmartScreen / EDR
-- a fresh container-image build resolving Python dependencies from PyPI (the Dockerfile
-  and requirements.lock are unchanged; requirements.lock still pins only direct
-  dependencies, so transitive packages such as Starlette float at build time)
-- physical Aruba APs
-- reproduction of the v0.1.4.14-alpha.1 executables from their source (their original
-  main.commit value is not recorded, so their hashes could not be matched)
+- a fresh container-image build resolving Python dependencies from PyPI (the Dockerfile and requirements.lock are unchanged; no
+  dependency was added) and a fresh run of the unchanged Dockerfile build path (the full-stack tests used a derived image). A real
+  `docker build` of the application image from the extracted package source WAS attempted on 2026-11-21 and stopped at the
+  `pip install` step, on both the default and the host network, because containers in the build environment cannot reach PyPI
+  ("Network is unreachable" from a test container while the host itself reaches pypi.org). That result says nothing about the
+  package either way, so it is not counted as a pass; the install on the VM performs this build
 
-The unperformed checks remain mandatory environment acceptance gates. They are not
-represented as passed by this file.
+The unperformed checks remain mandatory environment acceptance gates. They are not represented as passed by this file.

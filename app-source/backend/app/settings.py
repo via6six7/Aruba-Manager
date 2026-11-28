@@ -53,6 +53,15 @@ class Settings(BaseSettings):
     network_connect_timeout_seconds: float = Field(default=8.0, ge=1.0, le=120.0)
     network_command_timeout_seconds: float = Field(default=20.0, ge=2.0, le=600.0)
     backup_retention_per_ap: int = Field(default=30, ge=3, le=10000)
+    # Support bundles are far larger than a configuration backup (a full one can be tens of MB before
+    # compression), so far fewer are kept per AP.
+    diagnostic_retention_per_ap: int = Field(default=5, ge=1, le=100)
+    # Scheduler: the worker wakes this often to enqueue due backups and push pending
+    # off-host copies. Per tick it enqueues at most this many backups, which spreads a
+    # large fleet across the backup interval instead of logging in to every AP at once.
+    scheduler_tick_seconds: float = Field(default=30.0, ge=5.0, le=600.0)
+    scheduler_max_enqueue_per_tick: int = Field(default=5, ge=1, le=50)
+    scheduler_max_exports_per_tick: int = Field(default=5, ge=1, le=50)
     deployment_verify_delay_seconds: float = Field(default=3.0, ge=1.0, le=300.0)
     deployment_max_targets: int = Field(default=100, ge=1, le=100)
     platform_catalog_overlay_file: Path | None = None

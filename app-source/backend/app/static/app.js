@@ -7,6 +7,13 @@ const state = {
   aps: [],
   credentials: [],
   backups: [],
+  backupPolicy: null,
+  backupStatus: [],
+  diagnostics: null,
+  diagBundles: [],
+  diagAp: null,
+  bundle: null,
+  exportHostKey: null,
   jobs: [],
   audit: [],
   wirelessProfiles: [],
@@ -48,6 +55,19 @@ function bytes(value) {
 function shortHash(value) {
   if (!value) return '—';
   return value.length > 24 ? `${value.slice(0, 14)}…${value.slice(-8)}` : value;
+}
+
+function relativeTime(value) {
+  if (!value) return 'never';
+  const seconds = Math.round((Date.now() - new Date(value).getTime()) / 1000);
+  if (!Number.isFinite(seconds)) return '—';
+  if (seconds < 5) return 'just now';
+  if (seconds < 60) return `${seconds} s ago`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} days ago`;
 }
 
 function safeJson(value) {
@@ -213,12 +233,18 @@ function pageMetadata(page) {
   return {
     dashboard: ['Operations overview', 'Dashboard'],
     aps: ['Inventory and trust', 'Access Points'],
+    sites: ['Sites, floor plans and coverage', 'Sites & Maps'],
+    security: ['Authentication and access control', 'Security'],
+    help: ['Guides, CLI reference and troubleshooting', 'Help & CLI guide'],
+    netsvc: ['Management and logging', 'Network Services'],
+    guests: ['Clients and guest access', 'Guests & Clients'],
     platforms: ['Compatibility policy', 'Platform Catalog'],
     wireless: ['Structured desired state', 'Wireless Profiles'],
     deployments: ['Canary-first change control', 'Deployments'],
     compliance: ['Verified configuration state', 'Compliance'],
     credentials: ['Encrypted vault', 'Credential Profiles'],
     backups: ['Configuration history', 'Backups'],
+    diagnostics: ['Health and support data', 'Diagnostics'],
     jobs: ['Automation engine', 'Jobs'],
     audit: ['Accountability', 'Audit Log'],
   }[page] || ['Operations', page];
@@ -247,6 +273,8 @@ function updateContextAction() {
 }
 
 async function loadPage(page, quiet = false) {
+  // Leaving Sites & Maps with unsaved drawing edits needs a deliberate choice.
+  if (state.page === 'sites' && page !== 'sites' && typeof fpConfirmLeave === 'function' && !fpConfirmLeave()) return;
   state.page = page;
   $$('#nav button').forEach((button) => button.classList.toggle('active', button.dataset.page === page));
   $$('.page').forEach((section) => section.classList.toggle('active', section.id === `page-${page}`));
@@ -257,12 +285,16 @@ async function loadPage(page, quiet = false) {
   try {
     if (page === 'dashboard') await loadDashboard();
     if (page === 'aps') await loadAps();
+    if (page === 'sites') await loadSites();
+    if (page === 'security' || page === 'netsvc' || page === 'guests') await loadNcPage(page);
+    if (page === 'help') await loadHelp();
     if (page === 'platforms') await loadPlatforms();
     if (page === 'wireless') await loadWirelessProfiles();
     if (page === 'deployments') await loadDeployments();
     if (page === 'compliance') await loadCompliance();
     if (page === 'credentials') await loadCredentials();
     if (page === 'backups') await loadBackups();
+    if (page === 'diagnostics') await loadDiagnostics();
     if (page === 'jobs') await loadJobs();
     if (page === 'audit') await loadAudit();
   } catch (error) {
@@ -282,12 +314,13 @@ function appendMetric(container, label, value) {
 }
 
 async function loadDashboard() {
-  const [dashboard, aps, profiles, deployments, assignments] = await Promise.all([
+  const [dashboard, aps, profiles, deployments, assignments, backupStatus] = await Promise.all([
     api('/api/v1/dashboard'),
     api('/api/v1/aps'),
     api('/api/v1/wireless-profiles'),
     api('/api/v1/deployments?limit=20'),
     api('/api/v1/managed-ssids'),
+    api('/api/v1/backup-status'),
   ]);
   state.aps = aps;
   state.wirelessProfiles = profiles;
@@ -305,6 +338,12 @@ async function loadDashboard() {
     ['Active changes', dashboard.deployments_active, 'queued or running'],
     ['Drifted', dashboard.assignments_drifted, 'managed assignments'],
     ['Backups', dashboard.backups_total, 'encrypted snapshots'],
+    ['Last good backup', relativeTime(dashboard.backup_health?.last_success_at), 'any access point'],
+    [
+      'Backup problems',
+      (dashboard.backup_health?.access_points_failing ?? 0) + (dashboard.backup_health?.access_points_overdue ?? 0),
+      `${dashboard.backup_health?.changed_outside_manager_7d ?? 0} changed outside the manager (7 d)`,
+    ],
   ];
   const grid = $('#summary-grid');
   grid.replaceChildren();
@@ -367,6 +406,8 @@ async function loadDashboard() {
   appendMetric(compliance, 'Drifted', assignments.filter((item) => item.status === 'drifted').length);
   appendMetric(compliance, 'Unknown', assignments.filter((item) => item.status === 'unknown').length);
   appendMetric(compliance, 'Managed total', assignments.length);
+
+  renderDashboardBackupHealth(dashboard.backup_health, backupStatus);
 }
 
 async function loadAps() {
@@ -585,32 +626,444 @@ async function loadCredentials() {
   populateCredentialSelect();
 }
 
+const BACKUP_PROBLEM_TEXT = {
+  never: 'No backup has been taken yet.',
+  overdue: 'No successful backup for more than twice the schedule interval.',
+  needs_trust: 'Approve this access point’s identity before it can be backed up.',
+};
+const CHANGE_SOURCE_TEXT = {
+  baseline: 'First backup',
+  unchanged: 'No change',
+  manager: 'Changed by a manager deployment',
+  external: 'Changed outside the manager',
+};
+const SCHEDULER_STALE_MS = 5 * 60 * 1000;
+
+function backupProblemText(row) {
+  if (row.state === 'failing') return row.last_failure_message || 'The last backup attempt failed.';
+  return BACKUP_PROBLEM_TEXT[row.state] || '';
+}
+
+function setBadge(container, status, label) {
+  const badge = statusBadge(status);
+  if (label) badge.textContent = label;
+  container.replaceChildren(badge);
+}
+
+function renderDashboardBackupHealth(health, rows) {
+  const body = $('#dashboard-backup-body');
+  body.replaceChildren();
+  const problems = (rows || []).filter((row) => ['failing', 'overdue', 'never', 'needs_trust'].includes(row.state));
+  problems.slice(0, 8).forEach((row) => {
+    const tr = document.createElement('tr');
+    const state = document.createElement('td');
+    state.append(statusBadge(row.state));
+    tr.append(createCell(row.name || row.address), state, createCell(formatDate(row.last_success_at)), createCell(backupProblemText(row)));
+    body.append(tr);
+  });
+  $('#dashboard-backup-empty').classList.toggle('hidden', problems.length > 0);
+
+  const summary = $('#backup-health-summary');
+  summary.replaceChildren();
+  if (!health) return;
+  const scheduler = health.scheduler;
+  appendMetric(summary, 'Schedule', scheduler.enabled ? `every ${scheduler.interval_hours} h${scheduler.stale ? ' — scheduler stalled' : ''}` : 'off');
+  appendMetric(summary, 'Scheduler last ran', scheduler.enabled ? relativeTime(scheduler.last_tick_at) : '—');
+  appendMetric(summary, 'Failed backups (24 h)', health.failures_24h);
+  appendMetric(summary, 'Changed outside manager (7 d)', health.changed_outside_manager_7d);
+  const offHost = health.off_host;
+  appendMetric(summary, 'Off-host copy', offHost.enabled ? (offHost.failed ? `${offHost.failed} failing` : offHost.pending ? `${offHost.pending} pending` : 'up to date') : 'not configured');
+}
+
 async function loadBackups() {
-  const [backups, aps] = await Promise.all([
+  const [backups, aps, policy, status] = await Promise.all([
     api('/api/v1/backups'),
     state.aps.length ? Promise.resolve(state.aps) : api('/api/v1/aps'),
+    api('/api/v1/backup-policy'),
+    api('/api/v1/backup-status'),
   ]);
   state.backups = backups;
   state.aps = aps;
-  const names = new Map(aps.map((ap) => [ap.id, ap.name || ap.address]));
-  const body = $('#backup-table-body');
+  state.backupPolicy = policy;
+  state.backupStatus = status;
+  renderBackupPolicy();
+  renderOffHostSummary();
+  renderBackupStatus();
+  renderBackupTable();
+}
+
+function renderBackupPolicy() {
+  const policy = state.backupPolicy;
+  const form = $('#backup-policy-form');
+  const admin = canWrite();
+  // The page refreshes itself every few seconds; never overwrite what someone is editing.
+  if (!form.contains(document.activeElement)) {
+    const interval = $('#policy-interval');
+    if (![...interval.options].some((option) => option.value === String(policy.interval_hours))) {
+      const extra = new Option(`${policy.interval_hours} hours`, String(policy.interval_hours));
+      interval.add(extra);
+    }
+    $('#policy-enabled').checked = policy.schedule_enabled;
+    interval.value = String(policy.interval_hours);
+  }
+  ['#policy-enabled', '#policy-interval', '#policy-save'].forEach((selector) => { $(selector).disabled = !admin; });
+  const lastTick = policy.scheduler_last_tick_at;
+  const stale = policy.schedule_enabled && (!lastTick || Date.now() - new Date(lastTick).getTime() > SCHEDULER_STALE_MS);
+  if (!policy.schedule_enabled) {
+    setBadge($('#scheduler-badge'), 'disabled', 'off');
+    $('#policy-status').textContent = 'Automatic backups are off. Backups happen only when you start one or before a deployment.';
+  } else if (stale) {
+    setBadge($('#scheduler-badge'), 'stale', 'scheduler stalled');
+    $('#policy-status').textContent = `The scheduler last ran ${relativeTime(lastTick)}. Check that the worker container is running.`;
+  } else {
+    setBadge($('#scheduler-badge'), 'ok', 'running');
+    $('#policy-status').textContent = `The scheduler last ran ${relativeTime(lastTick)}. Each access point is backed up about every ${policy.interval_hours} h, a few at a time.`;
+  }
+  const days = (policy.retention_per_ap * policy.interval_hours) / 24;
+  const window = days >= 2 ? `about ${Math.round(days)} days` : `only about ${Math.round(days * 24)} hours`;
+  $('#policy-retention').textContent = policy.schedule_enabled
+    ? `History keeps the newest ${policy.retention_per_ap} backups per access point, which is ${window} at this interval. Raise BACKUP_RETENTION_PER_AP in .env to keep more.`
+    : '';
+  $('#policy-retention').classList.toggle('policy-warning', policy.schedule_enabled && days < 7);
+}
+
+function renderOffHostSummary() {
+  const target = state.backupPolicy.export;
+  const box = $('#offhost-summary');
+  box.replaceChildren();
+  $('#configure-export-button').disabled = !canWrite();
+  if (!target.kind) {
+    setBadge($('#offhost-badge'), 'disabled', 'not configured');
+    appendMetric(box, 'Status', 'Backups stay on this appliance only');
+    appendMetric(box, 'Why it matters', 'Losing this VM would lose them');
+    return;
+  }
+  const where = target.kind === 'sftp'
+    ? `sftp://${target.settings.username}@${target.settings.host}:${target.settings.port}/${target.settings.remote_dir}`
+    : target.settings.path;
+  if (!target.enabled) setBadge($('#offhost-badge'), 'disabled', 'paused');
+  else if (target.failed) setBadge($('#offhost-badge'), 'failing', `${target.failed} failing`);
+  else if (target.pending) setBadge($('#offhost-badge'), 'pending', `${target.pending} pending`);
+  else setBadge($('#offhost-badge'), 'ok', 'up to date');
+  appendMetric(box, 'Destination', where);
+  appendMetric(box, 'Last copy', relativeTime(target.last_success_at));
+  appendMetric(box, 'Pending / failing', `${target.pending} / ${target.failed}`);
+  if (target.last_error) appendMetric(box, 'Last error', target.last_error);
+}
+
+function renderBackupStatus() {
+  const body = $('#backup-status-body');
   body.replaceChildren();
-  backups.forEach((backup) => {
+  const admin = canWrite();
+  state.backupStatus.forEach((row) => {
+    const tr = document.createElement('tr');
+    const stateCell = document.createElement('td');
+    stateCell.append(statusBadge(row.state));
+    tr.append(
+      createCell(row.name ? `${row.name} (${row.address})` : row.address),
+      stateCell,
+      createCell(row.last_success_at ? `${formatDate(row.last_success_at)} · ${relativeTime(row.last_success_at)}` : '—'),
+      createCell(row.next_due_at ? formatDate(row.next_due_at) : '—'),
+      createCell(row.state === 'failing' ? backupProblemText(row) : '—'),
+    );
+    const actions = document.createElement('td');
+    actions.className = 'row-actions';
+    if (admin) {
+      actions.append(actionButton('Back up now', 'backup', row.access_point_id));
+      actions.append(actionButton(row.backup_enabled ? 'Pause automatic' : 'Resume automatic', 'toggle-backup', row.access_point_id));
+    }
+    tr.append(actions);
+    body.append(tr);
+  });
+}
+
+function renderBackupTable() {
+  const names = new Map(state.aps.map((ap) => [ap.id, ap.name || ap.address]));
+  const body = $('#backup-table-body');
+  const admin = canWrite();
+  body.replaceChildren();
+  state.backups.forEach((backup) => {
     const row = document.createElement('tr');
+    const change = document.createElement('td');
+    if (backup.change_source) {
+      change.append(statusBadge(backup.change_source));
+      if (backup.change_source === 'manager' || backup.change_source === 'external') {
+        const counts = document.createElement('small');
+        counts.className = 'change-counts';
+        counts.textContent = ` +${backup.diff_added ?? 0} −${backup.diff_removed ?? 0}`;
+        change.append(counts);
+      }
+    } else {
+      change.textContent = '—';
+    }
+    const offHost = document.createElement('td');
+    if (backup.export_status) {
+      offHost.append(statusBadge(backup.export_status));
+      if (backup.export_status === 'failed' && backup.export_error) offHost.title = backup.export_error;
+    } else {
+      offHost.textContent = '—';
+    }
     row.append(
       createCell(names.get(backup.access_point_id) || backup.access_point_id),
       createCell(formatDate(backup.created_at)),
       createCell(backup.reason),
+      change,
+      offHost,
       createCell(backup.source_protocol),
       createCell(bytes(backup.plaintext_size)),
       createCell(shortHash(backup.plaintext_sha256), 'mono'),
     );
     const actions = document.createElement('td');
     actions.className = 'row-actions';
-    actions.append(actionButton('Export', 'export-backup', backup.id));
+    if (admin && backup.change_source !== 'baseline') actions.append(actionButton('Compare', 'diff-backup', backup.id));
+    if (admin) actions.append(actionButton('Export', 'export-backup', backup.id));
     row.append(actions);
     body.append(row);
   });
+}
+
+async function handleBackupPolicySubmit(event) {
+  event.preventDefault();
+  $('#policy-error').textContent = '';
+  try {
+    state.backupPolicy = await api('/api/v1/backup-policy', {
+      method: 'PUT',
+      body: JSON.stringify({
+        schedule_enabled: $('#policy-enabled').checked,
+        interval_hours: Number($('#policy-interval').value),
+      }),
+    });
+    showToast(state.backupPolicy.schedule_enabled ? 'Automatic backups saved.' : 'Automatic backups turned off.');
+    await loadBackups();
+  } catch (error) {
+    $('#policy-error').textContent = error.message;
+  }
+}
+
+async function openDiff(backupId) {
+  const data = await api(`/api/v1/backups/${backupId}/diff`);
+  const diff = data.diff;
+  $('#diff-title').textContent = `${data.access_point.name || data.access_point.address} — what changed`;
+  const meta = $('#diff-meta');
+  meta.replaceChildren(
+    detailTile('Earlier backup', formatDate(data.from_backup.created_at)),
+    detailTile('Later backup', formatDate(data.to_backup.created_at)),
+    detailTile('Cause', CHANGE_SOURCE_TEXT[data.change_source] || '—'),
+    detailTile('Lines', `+${diff.added} −${diff.removed}`),
+  );
+  $('#diff-notice').textContent = data.notice;
+  const summary = $('#diff-summary');
+  summary.replaceChildren();
+  diff.sections.forEach((section) => {
+    const chip = document.createElement('span');
+    chip.className = 'diff-chip';
+    const name = document.createElement('strong');
+    name.textContent = section.section;
+    const plus = document.createElement('span');
+    plus.className = 'plus';
+    plus.textContent = `+${section.added}`;
+    const minus = document.createElement('span');
+    minus.className = 'minus';
+    minus.textContent = `−${section.removed}`;
+    const kind = document.createElement('small');
+    kind.textContent = { added: 'new block', removed: 'removed block', both: 'modified' }[section.change] || '';
+    chip.append(name, plus, minus, kind);
+    summary.append(chip);
+  });
+  const body = $('#diff-body');
+  body.replaceChildren();
+  if (!diff.changed) {
+    const none = document.createElement('p');
+    none.className = 'muted';
+    none.textContent = 'No differences in the compared configuration.';
+    body.append(none);
+  }
+  diff.hunks.forEach((hunk) => {
+    const box = document.createElement('div');
+    box.className = 'diff-hunk';
+    const title = document.createElement('div');
+    title.className = 'diff-hunk-title';
+    const heading = document.createElement('span');
+    heading.textContent = hunk.section;
+    const change = document.createElement('span');
+    change.textContent = { added: 'new block', removed: 'removed block', both: 'modified' }[hunk.change] || '';
+    title.append(heading, change);
+    box.append(title);
+    hunk.lines.forEach((line) => {
+      const row = document.createElement('div');
+      row.className = `diff-line ${line.type}`;
+      const mark = document.createElement('span');
+      mark.className = 'mark';
+      mark.textContent = { add: '+', remove: '−', context: ' ', gap: '⋯' }[line.type] || ' ';
+      const code = document.createElement('code');
+      code.textContent = line.text;
+      row.append(mark, code);
+      box.append(row);
+    });
+    body.append(box);
+  });
+  if (diff.truncated) {
+    const more = document.createElement('p');
+    more.className = 'muted';
+    more.textContent = 'This diff is long, so only the first changes are shown. The totals above cover everything.';
+    body.append(more);
+  }
+  $('#diff-dialog').showModal();
+}
+
+async function waitForJob(jobId, { timeoutMs = 45000, intervalMs = 1000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const job = await api(`/api/v1/jobs/${jobId}`);
+    if (job.status === 'succeeded' || job.status === 'failed') return job;
+    if (Date.now() > deadline) throw new Error('The worker did not finish in time. Check the Jobs page and that the worker is running.');
+    await new Promise((resolve) => window.setTimeout(resolve, intervalMs));
+  }
+}
+
+function updateExportFields() {
+  const sftp = $('#export-kind').value === 'sftp';
+  $('#export-sftp-fields').classList.toggle('hidden', !sftp);
+  $('#export-local-fields').classList.toggle('hidden', sftp);
+  const key = $('#export-auth').value === 'key';
+  $('#export-password-label').classList.toggle('hidden', key);
+  $('#export-key-label').classList.toggle('hidden', !key);
+}
+
+function showExportHostKey(hostKey, { needsTrust }) {
+  state.exportHostKey = hostKey;
+  const fingerprint = $('#export-fingerprint');
+  fingerprint.classList.toggle('hidden', !hostKey);
+  fingerprint.textContent = hostKey ? hostKey.fingerprint : '';
+  $('#export-hostkey-status').textContent = hostKey
+    ? (needsTrust ? 'Compare this fingerprint with the one the server administrator gives you.' : 'Pinned. Uploads only go to a server presenting this exact key.')
+    : 'No host key pinned yet.';
+  $('#export-trust-row').classList.toggle('hidden', !(hostKey && needsTrust));
+  $('#export-trust').checked = false;
+}
+
+function openExportDialog() {
+  const target = state.backupPolicy.export;
+  const settings = target.settings || {};
+  $('#export-error').textContent = '';
+  $('#export-result').textContent = '';
+  $('#export-kind').value = target.kind || 'sftp';
+  $('#export-enabled').checked = target.kind ? target.enabled : true;
+  $('#export-host').value = settings.host || '';
+  $('#export-port').value = settings.port || 22;
+  $('#export-username').value = settings.username || '';
+  $('#export-auth').value = settings.auth || 'password';
+  $('#export-password').value = '';
+  $('#export-key').value = '';
+  $('#export-remote-dir').value = settings.remote_dir || 'aruba-manager-backups';
+  $('#export-path').value = settings.path || '';
+  $('#export-remove').classList.toggle('hidden', !target.kind);
+  showExportHostKey(settings.host_key_line ? { line: settings.host_key_line, fingerprint: settings.host_key_fingerprint } : null, { needsTrust: false });
+  updateExportFields();
+  $('#export-dialog').showModal();
+}
+
+async function fetchExportHostKey() {
+  $('#export-error').textContent = '';
+  const host = $('#export-host').value.trim();
+  if (!host) {
+    $('#export-error').textContent = 'Enter the server host first.';
+    return;
+  }
+  const button = $('#export-fetch-hostkey');
+  button.disabled = true;
+  $('#export-hostkey-status').textContent = 'Asking the worker to contact the server…';
+  try {
+    const job = await api('/api/v1/backup-policy/export/probe', {
+      method: 'POST',
+      body: JSON.stringify({ host, port: Number($('#export-port').value) || 22 }),
+    });
+    const done = await waitForJob(job.id);
+    if (done.status !== 'succeeded' || !done.result.reachable) {
+      throw new Error(done.error_message || done.result?.error || 'The server did not present an SSH host key.');
+    }
+    showExportHostKey({ line: done.result.host_key_line, fingerprint: done.result.fingerprint }, { needsTrust: true });
+  } catch (error) {
+    showExportHostKey(null, { needsTrust: false });
+    $('#export-error').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function exportRequestBody() {
+  const kind = $('#export-kind').value;
+  const body = { kind, enabled: $('#export-enabled').checked, settings: {} };
+  if (kind === 'local') {
+    body.settings = { path: $('#export-path').value.trim() };
+    return body;
+  }
+  if (!state.exportHostKey) throw new Error('Fetch and confirm the server host key first.');
+  if (!$('#export-trust-row').classList.contains('hidden') && !$('#export-trust').checked) {
+    throw new Error('Confirm that you checked the host key fingerprint.');
+  }
+  const auth = $('#export-auth').value;
+  body.settings = {
+    host: $('#export-host').value.trim(),
+    port: Number($('#export-port').value) || 22,
+    username: $('#export-username').value.trim(),
+    auth,
+    remote_dir: $('#export-remote-dir').value.trim(),
+    host_key_line: state.exportHostKey.line,
+  };
+  const secret = auth === 'key' ? $('#export-key').value : $('#export-password').value;
+  if (secret) body.secret = secret;
+  return body;
+}
+
+async function saveExportTarget() {
+  state.backupPolicy = await api('/api/v1/backup-policy/export', { method: 'PUT', body: JSON.stringify(exportRequestBody()) });
+  return state.backupPolicy;
+}
+
+async function handleExportSubmit(event) {
+  event.preventDefault();
+  $('#export-error').textContent = '';
+  try {
+    await saveExportTarget();
+    $('#export-dialog').close();
+    showToast('Off-host copy saved.');
+    await loadBackups();
+  } catch (error) {
+    $('#export-error').textContent = error.message;
+  }
+}
+
+async function handleExportTest() {
+  $('#export-error').textContent = '';
+  $('#export-result').textContent = 'Saving, then asking the worker to write and remove a test file…';
+  const button = $('#export-test');
+  button.disabled = true;
+  try {
+    await saveExportTarget();
+    const job = await api('/api/v1/backup-policy/export/test', { method: 'POST' });
+    const done = await waitForJob(job.id);
+    if (done.status !== 'succeeded') throw new Error(done.error_message || 'The test failed.');
+    $('#export-result').textContent = 'Connection works: a test file was written and removed.';
+    await loadBackups();
+  } catch (error) {
+    $('#export-result').textContent = '';
+    $('#export-error').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function handleExportRemove() {
+  if (!window.confirm('Stop copying backups off this appliance and forget the saved destination? Copies already made are not deleted.')) return;
+  try {
+    await api('/api/v1/backup-policy/export', { method: 'DELETE' });
+    $('#export-dialog').close();
+    showToast('Off-host copy removed.');
+    await loadBackups();
+  } catch (error) {
+    $('#export-error').textContent = error.message;
+  }
 }
 
 async function loadJobs() {
@@ -784,6 +1237,11 @@ async function handleTrust(event) {
   }
 }
 
+function identityRole(identity) {
+  if (!identity || typeof identity.conductor !== 'boolean') return '—';
+  return identity.conductor ? 'Conductor (virtual controller)' : 'Member';
+}
+
 function openDetails(ap) {
   $('#details-title').textContent = ap.name || ap.address;
   const grid = $('#details-grid');
@@ -806,6 +1264,15 @@ function openDetails(ap) {
     ['Last backup', formatDate(ap.last_backup_at)],
     ['Clients', String(ap.device_data?.client_count ?? 0)],
     ['WLANs', String(ap.device_data?.wlans?.length ?? 0)],
+    ['AP class', (ap.device_data?.identity?.ap_classes || []).join(', ') || null],
+    ['Role in cluster', identityRole(ap.device_data?.identity)],
+    ['Cluster members', ap.device_data?.identity?.cluster_members ? String(ap.device_data.identity.cluster_members.length) : null],
+    ['Config in sync', { true: 'yes', false: 'no' }[ap.device_data?.identity?.config_sync] ?? null],
+    ['Virtual controller IP', ap.device_data?.identity?.vc_ip],
+    ['Managed via', ap.device_data?.identity?.managed_via],
+    ['Cluster config sync', ap.device_data?.identity?.swarm_state],
+    ['Uptime', ap.device_data?.identity?.uptime],
+    ['Last reboot cause', ap.device_data?.identity?.reboot_cause],
   ].forEach(([label, value]) => grid.append(detailTile(label, value)));
   $('#details-json').textContent = safeJson({
     capabilities: ap.capabilities,
@@ -1288,6 +1755,267 @@ async function exportBackup(id) {
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
+// ---------------------------------------------------------------------------
+// Diagnostics: health findings and support bundles
+// ---------------------------------------------------------------------------
+
+const SEVERITY_ORDER = { critical: 0, warning: 1, info: 2, ok: 3 };
+const HEALTH_TEXT = { critical: 'critical', warning: 'needs attention', info: 'notes only', ok: 'healthy' };
+
+async function loadDiagnostics() {
+  state.diagnostics = await api('/api/v1/diagnostics');
+  renderDiagnostics();
+}
+
+function healthBadge(worst) {
+  const badge = statusBadge(worst);
+  badge.textContent = HEALTH_TEXT[worst] || worst;
+  return badge;
+}
+
+function renderDiagnostics() {
+  const data = state.diagnostics;
+  const admin = canWrite();
+  $('#diag-summary').replaceChildren(
+    detailTile('Critical', String(data.counts.critical)),
+    detailTile('Needs attention', String(data.counts.warning)),
+    detailTile('Notes only', String(data.counts.info)),
+    detailTile('Healthy', String(data.counts.ok)),
+  );
+  const body = $('#diag-table-body');
+  body.replaceChildren();
+  const rows = [...data.access_points].sort(
+    (a, b) => (SEVERITY_ORDER[a.worst] - SEVERITY_ORDER[b.worst]) || String(a.name || a.address).localeCompare(String(b.name || b.address)),
+  );
+  if (!rows.length) {
+    const tr = document.createElement('tr');
+    const td = createCell('No access points yet. Add one on the Access Points page.');
+    td.colSpan = 5;
+    tr.append(td);
+    body.append(tr);
+  }
+  rows.forEach((row) => {
+    const tr = document.createElement('tr');
+    const health = document.createElement('td');
+    health.append(healthBadge(row.worst));
+    const top = document.createElement('td');
+    top.className = 'top-finding';
+    if (row.findings.length) {
+      const title = document.createElement('span');
+      title.textContent = row.findings[0].title;
+      top.append(title);
+      if (row.findings.length > 1) {
+        const more = document.createElement('small');
+        more.textContent = `and ${row.findings.length - 1} more`;
+        top.append(more);
+      }
+    } else {
+      top.textContent = 'Nothing to report';
+    }
+    const bundle = document.createElement('td');
+    if (row.collecting) {
+      bundle.append(statusBadge('running'));
+      bundle.append(document.createTextNode(row.collecting.status === 'queued' ? ' waiting for the worker' : ' collecting now'));
+    } else if (row.last_bundle) {
+      bundle.append(statusBadge(row.last_bundle.state));
+      const when = document.createElement('small');
+      when.className = 'change-counts';
+      when.textContent = ` ${row.last_bundle.profile === 'full' ? 'full' : 'snapshot'} · ${relativeTime(row.last_bundle.created_at)}`;
+      bundle.append(when);
+    } else {
+      bundle.textContent = 'none yet';
+    }
+    const actions = document.createElement('td');
+    actions.className = 'row-actions';
+    actions.append(actionButton('Details', 'diag-details', row.access_point_id));
+    if (admin && !row.collecting) actions.append(actionButton('Collect snapshot', 'diag-collect-snapshot', row.access_point_id));
+    tr.append(createCell(row.name ? `${row.name} (${row.address})` : row.address), health, top, bundle, actions);
+    body.append(tr);
+  });
+}
+
+function renderFindings(container, findings) {
+  container.replaceChildren();
+  if (!findings.length) {
+    const none = document.createElement('p');
+    none.className = 'muted';
+    none.textContent = 'Nothing to report from the data the manager holds. That is not proof the AP is healthy: it only reflects what was last read and what the manager itself observed.';
+    container.append(none);
+    return;
+  }
+  findings.forEach((finding) => {
+    const box = document.createElement('div');
+    box.className = 'finding';
+    const head = document.createElement('div');
+    head.className = 'finding-head';
+    const title = document.createElement('strong');
+    title.textContent = finding.title;
+    head.append(statusBadge(finding.severity), title);
+    const detail = document.createElement('p');
+    detail.textContent = finding.detail;
+    box.append(head, detail);
+    if (finding.evidence) {
+      const evidence = document.createElement('code');
+      evidence.textContent = finding.evidence;
+      box.append(evidence);
+    }
+    container.append(box);
+  });
+}
+
+async function openDiagnosticsDialog(apId) {
+  const row = state.diagnostics?.access_points.find((item) => item.access_point_id === apId);
+  if (!row) return;
+  state.diagAp = row;
+  $('#diag-title').textContent = row.name ? `${row.name} (${row.address})` : row.address;
+  $('#diag-meta').replaceChildren(
+    detailTile('Model', row.model || '—'),
+    detailTile('Firmware', row.firmware_version || '—'),
+    detailTile('Status', row.status.replaceAll('_', ' ')),
+    detailTile('Last contact', row.last_seen_at ? `${formatDate(row.last_seen_at)} · ${relativeTime(row.last_seen_at)}` : 'never'),
+  );
+  renderFindings($('#diag-findings'), row.findings);
+  const admin = canWrite();
+  $('#diag-collect-row').classList.toggle('hidden', !admin);
+  const busy = Boolean(row.collecting);
+  $('#diag-collect-snapshot').disabled = busy;
+  $('#diag-collect-full').disabled = busy;
+  const retention = state.diagnostics.retention_per_ap;
+  $('#diag-collect-note').textContent = busy
+    ? 'A collection for this access point is already queued or running.'
+    : `The quick snapshot takes seconds. The full bundle also runs show tech-support, which can take several minutes. The worker handles one job at a time, so backups and deployments wait while it runs. The newest ${retention} bundles per access point are kept.`;
+  const bundles = await api(`/api/v1/diagnostics/bundles?ap_id=${encodeURIComponent(apId)}`);
+  const body = $('#diag-bundle-body');
+  body.replaceChildren();
+  if (!bundles.length) {
+    const tr = document.createElement('tr');
+    const td = createCell('No support bundle has been collected from this access point yet.');
+    td.colSpan = 6;
+    tr.append(td);
+    body.append(tr);
+  }
+  state.diagBundles = bundles;
+  bundles.forEach((bundle) => {
+    const tr = document.createElement('tr');
+    const result = document.createElement('td');
+    result.append(statusBadge(bundle.state));
+    const ok = bundle.commands.filter((item) => item.status === 'ok').length;
+    const actions = document.createElement('td');
+    actions.className = 'row-actions';
+    if (admin) {
+      actions.append(actionButton('Open', 'bundle-open', bundle.id));
+      actions.append(actionButton('Delete', 'bundle-delete', bundle.id, 'danger-button'));
+    } else {
+      actions.textContent = 'Administrator only';
+    }
+    tr.append(
+      createCell(`${formatDate(bundle.created_at)} · ${relativeTime(bundle.created_at)}`),
+      createCell(bundle.profile === 'full' ? 'Full support bundle' : 'Quick snapshot'),
+      result,
+      createCell(`${ok} of ${bundle.commands.length} succeeded`),
+      createCell(bytes(bundle.plaintext_size)),
+      actions,
+    );
+    body.append(tr);
+  });
+  $('#diag-dialog').showModal();
+}
+
+async function collectDiagnostics(apId, profile) {
+  if (profile === 'full' && !window.confirm(
+    'A full support bundle runs show tech-support on the access point, which can take several minutes and loads the AP while it runs. '
+    + 'The worker handles one job at a time, so other jobs (backups, deployments) wait until it finishes. Continue?',
+  )) return;
+  await api(`/api/v1/aps/${apId}/diagnostics`, { method: 'POST', body: JSON.stringify({ profile }) });
+  showToast(profile === 'full' ? 'Full support bundle queued. This page shows progress.' : 'Quick snapshot queued. This page shows progress.');
+  closeDialog('diag');
+  await loadPage('diagnostics');
+}
+
+function openBundle(bundleId) {
+  const bundle = (state.diagBundles || []).find((item) => item.id === bundleId);
+  if (!bundle) return;
+  state.bundle = bundle;
+  const ap = state.diagAp;
+  $('#bundle-title').textContent = `${ap?.name || ap?.address || 'Access point'} — ${bundle.profile === 'full' ? 'full support bundle' : 'quick snapshot'}`;
+  $('#bundle-meta').replaceChildren(
+    detailTile('Collected', formatDate(bundle.created_at)),
+    detailTile('Over', bundle.source_protocol.toUpperCase()),
+    detailTile('Model / firmware', `${bundle.model || '—'} / ${bundle.firmware_version || '—'}`),
+    detailTile('Stored', `${bytes(bundle.plaintext_size)} of output, ${bytes(bundle.stored_size)} encrypted`),
+  );
+  const body = $('#bundle-command-body');
+  body.replaceChildren();
+  bundle.commands.forEach((item) => {
+    const tr = document.createElement('tr');
+    const result = document.createElement('td');
+    result.append(statusBadge(item.status));
+    const view = document.createElement('td');
+    if (item.bytes > 0) {
+      const button = actionButton('View', 'bundle-view', bundle.id);
+      button.dataset.command = item.command;
+      view.append(button);
+    }
+    const code = document.createElement('td');
+    const name = document.createElement('code');
+    name.textContent = item.command;
+    code.append(name);
+    tr.append(code, result, createCell(bytes(item.bytes)), createCell(item.seconds == null ? '—' : `${item.seconds} s`), createCell(item.message || '—'), view);
+    body.append(tr);
+  });
+  $('#bundle-output').classList.add('hidden');
+  $('#bundle-output').textContent = '';
+  $('#bundle-output-note').textContent = 'Choose View to read a command\'s output here. Secrets are masked on screen and in the default download.';
+  closeDialog('diag');
+  $('#bundle-dialog').showModal();
+}
+
+async function viewBundleOutput(bundleId, command) {
+  const data = await api(`/api/v1/diagnostics/bundles/${bundleId}/view?command=${encodeURIComponent(command)}`);
+  const pre = $('#bundle-output');
+  pre.textContent = data.text || '(no output)';
+  pre.classList.remove('hidden');
+  pre.scrollTop = 0;
+  const shown = data.truncated_view ? `First ${data.lines_shown} of ${data.lines_total} lines shown; download the file for the rest. ` : '';
+  $('#bundle-output-note').textContent = `${command}: ${shown}${data.masked_lines} line(s) masked. ${data.notice}`;
+}
+
+async function downloadBundle(bundleId, mode) {
+  if (mode === 'raw' && !window.confirm(
+    'The raw file contains everything the access point printed, including secrets such as keys and password hashes. '
+    + 'Treat it as confidential. This download is recorded in the audit log. Continue?',
+  )) return;
+  const response = await api(`/api/v1/diagnostics/bundles/${bundleId}/export`, { method: 'POST', body: JSON.stringify({ mode }) });
+  const blob = await response.blob();
+  const disposition = response.headers.get('content-disposition') || '';
+  const match = disposition.match(/filename="([^"]+)"/i);
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = match ? match[1] : `aruba-diagnostics-${bundleId}.txt`;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  showToast(mode === 'raw' ? 'Raw bundle downloaded (contains secrets).' : 'Masked bundle downloaded. Read it before sharing.');
+}
+
+async function deleteBundle(bundleId) {
+  if (!window.confirm('Delete this support bundle? This cannot be undone.')) return;
+  await api(`/api/v1/diagnostics/bundles/${bundleId}`, { method: 'DELETE' });
+  showToast('Support bundle deleted.');
+  closeDialog('diag');
+  await loadPage('diagnostics');
+}
+
+async function guarded(task) {
+  try {
+    await task();
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
 async function handleTableAction(event) {
   const button = event.target.closest('button[data-action]');
   if (!button) return;
@@ -1315,6 +2043,18 @@ async function handleTableAction(event) {
       await api(`/api/v1/credentials/${id}`, { method: 'DELETE' });
       showToast('Credential profile deleted.');
       await loadPage('credentials');
+    }
+    if (action === 'diff-backup') await openDiff(id);
+    if (action === 'diag-details') await openDiagnosticsDialog(id);
+    if (action === 'diag-collect-snapshot') await collectDiagnostics(id, 'snapshot');
+    if (action === 'bundle-open') openBundle(id);
+    if (action === 'bundle-view') await viewBundleOutput(id, button.dataset.command);
+    if (action === 'bundle-delete') await deleteBundle(id);
+    if (action === 'toggle-backup') {
+      const row = state.backupStatus.find((item) => item.access_point_id === id);
+      await api(`/api/v1/aps/${id}/backup-enabled`, { method: 'PUT', body: JSON.stringify({ enabled: !row?.backup_enabled }) });
+      showToast(row?.backup_enabled ? 'Automatic backups paused for this access point.' : 'Automatic backups resumed.');
+      await loadBackups();
     }
     if (action === 'export-backup') {
       await exportBackup(id);
@@ -1418,6 +2158,11 @@ function wireEvents() {
   $('#add-deployment-button').addEventListener('click', () => openDeploymentDialog());
   $('#change-password-button').addEventListener('click', () => openPasswordDialog(false));
   $('#refresh-jobs-button').addEventListener('click', () => loadPage('jobs'));
+  $('#refresh-diagnostics-button').addEventListener('click', () => loadPage('diagnostics'));
+  $('#diag-collect-snapshot').addEventListener('click', () => guarded(() => collectDiagnostics(state.diagAp.access_point_id, 'snapshot')));
+  $('#diag-collect-full').addEventListener('click', () => guarded(() => collectDiagnostics(state.diagAp.access_point_id, 'full')));
+  $('#bundle-download-masked').addEventListener('click', () => guarded(() => downloadBundle(state.bundle.id, 'masked')));
+  $('#bundle-download-raw').addEventListener('click', () => guarded(() => downloadBundle(state.bundle.id, 'raw')));
   $('#refresh-compliance-button').addEventListener('click', () => loadPage('compliance'));
   $('#platform-filter').addEventListener('input', renderPlatformCatalog);
   $('#add-ap-form').addEventListener('submit', handleAddAp);
@@ -1426,6 +2171,18 @@ function wireEvents() {
   $('#wireless-form').addEventListener('submit', handleWirelessProfile);
   $('#deployment-form').addEventListener('submit', handleDeploymentSubmit);
   $('#password-form').addEventListener('submit', handlePasswordChange);
+  wireSites();
+  wireNetservices();
+  wireHelp();
+  $('#backup-policy-form').addEventListener('submit', handleBackupPolicySubmit);
+  $('#configure-export-button').addEventListener('click', openExportDialog);
+  $('#export-form').addEventListener('submit', handleExportSubmit);
+  $('#export-kind').addEventListener('change', updateExportFields);
+  $('#export-auth').addEventListener('change', updateExportFields);
+  $('#export-fetch-hostkey').addEventListener('click', fetchExportHostKey);
+  $('#export-test').addEventListener('click', handleExportTest);
+  $('#export-remove').addEventListener('click', handleExportRemove);
+  ['#export-host', '#export-port'].forEach((selector) => $(selector).addEventListener('input', () => showExportHostKey(null, { needsTrust: false })));
   $('#wireless-security').addEventListener('change', updateWirelessConditionalFields);
   $('#wireless-dot11r').addEventListener('change', updateWirelessConditionalFields);
   $('#preview-deployment-button').addEventListener('click', previewDeployment);
@@ -1449,6 +2206,10 @@ function wireEvents() {
     '#ap-table-body',
     '#credential-table-body',
     '#backup-table-body',
+    '#backup-status-body',
+    '#diag-table-body',
+    '#diag-bundle-body',
+    '#bundle-command-body',
     '#wireless-table-body',
     '#deployment-table-body',
     '#deployment-target-table-body',

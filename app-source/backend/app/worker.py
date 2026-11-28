@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.adapters.aruba_instant import ArubaInstantRestAdapter, ArubaInstantSSHAdapter
-from app.adapters.base import AdapterError, DeviceIdentityMismatch, DeviceProtocolError
+from app.adapters.base import AdapterError, CollectSpec, DeviceIdentityMismatch, DeviceProtocolError
 from app.adapters.parsers import get_ssid_profile, parse_wlans
 from app.adapters.rest import probe_rest_identity
 from app.adapters.ssh import probe_ssh_identity
@@ -27,10 +27,16 @@ from app.models import (
 from app.platforms import (
     apply_assessment_to_access_point,
     assess_platform,
+    identity_of,
     profile_compatibility,
 )
 from app.services.audit import record_event
 from app.services.backups import create_backup, enforce_retention
+from app.services.backup_history import get_policy, run_scheduler_tick
+from app.services.diagnostic_bundles import enforce_bundle_retention, store_bundle
+from app.services.diagnostics import MAX_BUNDLE_BYTES, MAX_COLLECT_SECONDS, profile_commands
+from app.services.exports import load_target, sweep_exports, test_target
+from app.services.observations import analyze_clients, parse_summary_facts, store_observation
 from app.services.credentials import decrypt_password
 from app.services.jobs import enqueue_job
 from app.settings import get_settings
@@ -314,14 +320,22 @@ def _discover_job(db: Session, job: Job) -> dict:
         **(ap.capabilities or {}),
         **result.capabilities,
     }
-    assessment = assess_platform(result.model, result.firmware_version)
+    assessment = assess_platform(
+        result.model,
+        result.firmware_version,
+        identity=identity_of(result.device_data),
+    )
     apply_assessment_to_access_point(ap, assessment)
+    # The live summary facts go to their own admin-only table, not into device_data (which every role can read).
+    summary_facts = result.device_data.pop("summary_facts", None)
     ap.device_data = {
         **(ap.device_data or {}),
         **result.device_data,
         "client_count": result.client_count,
         "wlans": result.wlans,
     }
+    if summary_facts and (summary_facts.get("pairs") or summary_facts.get("tables")):
+        store_observation(db, ap, "summary", summary_facts, now)
 
     backup_id = None
     if result.configuration:
@@ -366,6 +380,59 @@ def _discover_job(db: Session, job: Job) -> dict:
     }
 
 
+_OBSERVE_SPECS = (
+    CollectSpec("show summary", 30.0, 2 * 1024 * 1024),
+    CollectSpec("show clients", 30.0, 4 * 1024 * 1024),
+)
+
+
+def _observe_job(db: Session, job: Job) -> dict:
+    """Read `show summary` and `show clients` from one AP and keep the newest reading (read-only).
+
+    A command the AP refuses is recorded rather than hidden: the clients reading then says so and keeps the AP's words.
+    The job fails only when neither command produced output.
+    """
+    ap = _load_ap(db, job.access_point_id)
+    profile = ap.credential_profile
+    protocol = _select_protocol(ap, profile)
+    password = decrypt_password(profile, CryptoBox())
+    sections = {
+        item["command"]: item
+        for item in _adapter(ap, profile, protocol, password).collect(list(_OBSERVE_SPECS), total_limit=8 * 1024 * 1024, overall_timeout=120.0)
+    }
+    usable = {c: s for c, s in sections.items() if s["status"] in {"ok", "truncated"}}
+    if not usable:
+        first = next((s for s in sections.values() if s.get("message")), None)
+        raise DeviceProtocolError(f"the AP returned neither command's output ({first['command']}: {first['message']})" if first else "no command ran")
+    now = datetime.now(timezone.utc)
+    result: dict = {"protocol": protocol}
+    if "show summary" in usable:
+        facts = parse_summary_facts(usable["show summary"]["output"])
+        store_observation(db, ap, "summary", facts, now)
+        result["summary_pairs"] = len(facts["pairs"])
+    clients = sections.get("show clients")
+    if clients is not None:
+        if clients["status"] in {"ok", "truncated"}:
+            data = analyze_clients(clients["output"])
+            data["status"] = clients["status"]
+        else:
+            data = {"parsed": False, "columns": [], "rows": [], "count": 0, "raw": clients.get("output") or "", "raw_truncated": False,
+                    "status": clients["status"], "error": clients.get("message")}
+        store_observation(db, ap, "clients", data, now)
+        result["clients"] = data["count"]
+        result["clients_parsed"] = data["parsed"]
+    ap.last_seen_at = now
+    record_event(
+        db,
+        action="ap.observed",
+        actor_user_id=job.requested_by,
+        object_type="access_point",
+        object_id=ap.id,
+        details={"protocol": protocol, "commands_ok": sorted(usable), **{k: v for k, v in result.items() if k != "protocol"}},
+    )
+    return result
+
+
 def _backup_job(db: Session, job: Job) -> dict:
     ap = _load_ap(db, job.access_point_id)
     profile = ap.credential_profile
@@ -396,6 +463,62 @@ def _backup_job(db: Session, job: Job) -> dict:
         details={"access_point_id": ap.id, "protocol": protocol},
     )
     return {"backup_id": backup.id, "sha256": backup.plaintext_sha256, "size": backup.plaintext_size}
+
+
+def _diagnostics_job(db: Session, job: Job) -> dict:
+    """Collect an allow-listed support bundle from one AP and store it encrypted.
+
+    Commands are fixed by the requested profile (see ``services.diagnostics.COLLECTION_PROFILES``); the job
+    payload carries only the profile name. A command that fails is recorded in the bundle and the others
+    still run; the job itself fails only when nothing usable came back.
+    """
+    ap = _load_ap(db, job.access_point_id)
+    profile_name = str(job.payload.get("profile") or "snapshot")
+    specs = list(profile_commands(profile_name))
+    credential_profile = ap.credential_profile
+    protocol = _select_protocol(ap, credential_profile)
+    password = decrypt_password(credential_profile, CryptoBox())
+    # Stay well inside the stale-job window or the queue would re-run a collection that is still going.
+    overall = float(max(60, min(MAX_COLLECT_SECONDS, settings.worker_stale_minutes * 60 - 90)))
+    sections = _adapter(ap, credential_profile, protocol, password).collect(
+        specs, total_limit=MAX_BUNDLE_BYTES, overall_timeout=overall
+    )
+    usable = [item for item in sections if item["status"] in {"ok", "truncated"}]
+    if not usable:
+        first = next((item for item in sections if item.get("message")), None)
+        detail = f"{first['command']}: {first['message']}" if first else "no command ran"
+        raise DeviceProtocolError(f"the AP returned no diagnostic output ({detail})")
+    bundle = store_bundle(
+        db, ap=ap, profile=profile_name, protocol=protocol, sections=sections, created_by=job.requested_by
+    )
+    enforce_bundle_retention(db, ap.id)
+    now = datetime.now(timezone.utc)
+    ap.last_seen_at = now
+    ap.status = "online"
+    ap.last_error = None
+    record_event(
+        db,
+        action="ap.diagnostics.collected",
+        actor_user_id=job.requested_by,
+        object_type="diagnostic_bundle",
+        object_id=bundle.id,
+        details={
+            "access_point_id": ap.id,
+            "profile": profile_name,
+            "protocol": protocol,
+            "state": bundle.state,
+            "commands_ok": len(usable),
+            "commands_total": len(sections),
+        },
+    )
+    return {
+        "bundle_id": bundle.id,
+        "profile": profile_name,
+        "state": bundle.state,
+        "commands_ok": len(usable),
+        "commands_total": len(sections),
+        "bytes": bundle.plaintext_size,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -482,7 +605,7 @@ def _device_context(target: DeploymentTarget, desired: dict | None = None):
     ap = target.access_point
     if ap is None:
         raise RuntimeError("deployment target access point no longer exists")
-    assessment = assess_platform(ap.model, ap.firmware_version)
+    assessment = assess_platform(ap.model, ap.firmware_version, identity=identity_of(ap.device_data))
     if not assessment.write_eligible:
         raise DeviceProtocolError(
             f"platform write blocked ({assessment.compatibility_status}): {assessment.compatibility_reason}"
@@ -1185,11 +1308,66 @@ def process_deployment_job(db: Session, job: Job) -> dict:
     return {"deployment_id": deployment.id, "status": deployment.status}
 
 
+def _export_probe_job(db: Session, job: Job) -> dict:
+    """Fetch (without credentials) the SSH host key an off-host SFTP server presents, for the operator to pin."""
+    host = str(job.payload.get("host") or "")
+    port = int(job.payload.get("port") or 22)
+    identity = probe_ssh_identity(host, port)
+    return {
+        "host": host,
+        "port": port,
+        "reachable": identity.reachable,
+        "fingerprint": identity.fingerprint,
+        "host_key_line": identity.host_key_line,
+        "algorithm": identity.algorithm,
+        "error": identity.error,
+    }
+
+
+def _export_test_job(db: Session, job: Job) -> dict:
+    """Write and remove a small object on the saved off-host target (raises TargetError on any problem)."""
+    config = load_target(get_policy(db), CryptoBox())
+    location = test_target(config)
+    record_event(
+        db,
+        action="backup.export_target.tested",
+        actor_user_id=job.requested_by,
+        object_type="backup_policy",
+        object_id="default",
+        details={"kind": config.kind},
+    )
+    return {"ok": True, "location": location}
+
+
 _HANDLERS: dict[str, Callable[[Session, Job], dict]] = {
     "probe": _probe_job,
     "discover": _discover_job,
     "backup": _backup_job,
+    "diagnostics": _diagnostics_job,
+    "observe": _observe_job,
+    "export_probe": _export_probe_job,
+    "export_test": _export_test_job,
 }
+
+
+def _scheduler_step(db: Session) -> None:
+    """Enqueue due backups and push pending off-host copies. Never raises, always closes its transaction."""
+    try:
+        result = run_scheduler_tick(db)
+        if result["enqueued"]:
+            logger.info("scheduler enqueued %s backup job(s)", result["enqueued"])
+    except Exception:
+        db.rollback()
+        logger.exception("scheduler tick failed")
+    try:
+        sweep = sweep_exports(db)
+        if sweep["exported"] or sweep["failed"]:
+            logger.info("off-host copies: %s exported, %s failed", sweep["exported"], sweep["failed"])
+    except Exception:
+        db.rollback()
+        logger.exception("off-host export sweep failed")
+    finally:
+        db.commit()  # claim_job opens its own transaction, so nothing may be left open here
 
 
 def mark_success(job: Job, result: dict) -> None:
@@ -1245,6 +1423,7 @@ def finish_failure(db: Session, job_id: str, exc: Exception) -> None:
 def run_forever() -> None:
     logger.info("Aruba Manager worker v0.1.4.5 started")
     next_recovery = 0.0
+    next_scheduler = 0.0
     while True:
         with SessionLocal() as db:
             monotonic_now = time.monotonic()
@@ -1253,6 +1432,9 @@ def run_forever() -> None:
                 if recovered:
                     logger.warning("recovered %s stale job(s)", recovered)
                 next_recovery = monotonic_now + 60.0
+            if monotonic_now >= next_scheduler:
+                _scheduler_step(db)
+                next_scheduler = monotonic_now + settings.scheduler_tick_seconds
             job = claim_job(db)
             if not job:
                 time.sleep(settings.worker_poll_seconds)

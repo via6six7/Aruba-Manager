@@ -1,0 +1,9 @@
+Aruba Operating System Software.
+ArubaOS (MODEL: 325), Version 10.4.1.9 LSR
+Website: http://www.arubanetworks.com
+(c) Copyright 2025 Hewlett Packard Enterprise Development LP.
+Compiled on 2025-07-28 at 18:51:46 UTC (build 93201) by jenkins
+FIPS Mode :disabled
+
+AP uptime is 4 minutes 3 seconds
+Reboot Time and Cause: AP rebooted caused by cold HW reset(power loss)

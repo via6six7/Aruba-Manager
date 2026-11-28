@@ -17,7 +17,7 @@ from app.models import (
     WirelessProfile,
     new_id,
 )
-from app.platforms import assess_platform, profile_compatibility
+from app.platforms import assess_platform, identity_of, profile_compatibility
 from app.schemas import DeploymentCreate, DeploymentPreviewRequest
 from app.services.backups import decrypt_backup
 from app.services.jobs import enqueue_job
@@ -145,7 +145,11 @@ def build_deployment_preview(
         current: dict[str, Any] | None = None
         assignment: ManagedSSIDAssignment | None = None
 
-        assessment = assess_platform(ap.model, ap.firmware_version) if ap is not None else None
+        assessment = (
+            assess_platform(ap.model, ap.firmware_version, identity=identity_of(ap.device_data))
+            if ap is not None
+            else None
+        )
         compatibility = (
             profile_compatibility(assessment, desired)
             if assessment is not None and request.operation == "apply"

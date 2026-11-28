@@ -2072,11 +2072,30 @@ func extractPythonHeredoc(t *testing.T, script, tag string) string {
 	return script[start : start+end+1]
 }
 
-func TestGuestProxyParserRejectsHostileConfiguration(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 is not available on this build host")
+// usablePython returns a Python 3 interpreter that actually runs, or skips the test.
+// Finding the name on PATH is not enough: on Windows, "python3" is commonly the
+// Microsoft Store alias stub, which is found by LookPath but only prints "Python was
+// not found" and exits 9009. Each candidate is therefore executed before it is trusted.
+func usablePython(t *testing.T) string {
+	t.Helper()
+	for _, name := range []string{"python3", "python"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		out, err := exec.CommandContext(ctx, path, "-c", "import sys; print(sys.version_info[0])").Output()
+		cancel()
+		if err == nil && strings.TrimSpace(string(out)) == "3" {
+			return path
+		}
 	}
+	t.Skip("no working Python 3 interpreter is available on this build host")
+	return ""
+}
+
+func TestGuestProxyParserRejectsHostileConfiguration(t *testing.T) {
+	python := usablePython(t)
 	parser := extractPythonHeredoc(t, guestBootstrapScript("instance", "token", 25000, "10.20.30.40"), "PYPROXY")
 	run := func(cfg map[string]any) (string, error) {
 		raw, _ := json.Marshal(cfg)

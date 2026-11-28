@@ -64,6 +64,297 @@ chmod 600 /secure-backups/aruba-manager/*
 
 The master key is required to decrypt credentials, AP backups, PSKs, and rollback state. Protect it separately from the database dump while ensuring both can be recovered together.
 
+## Scheduled backups and change history
+
+Open **Backups**. Turn on *Automatic backups* and choose an interval (1 hour to 7 days). Every tick of
+the worker (about every 30 seconds) enqueues ordinary `backup` jobs for access points that are due, a
+few at a time, so a large fleet is spread across the interval. Scheduled backups use the same queue,
+retries, sanitized errors and audit trail as a manual backup. A manual or pre-deployment backup also
+restarts that access point's interval. A failed attempt is retried after an hour (sooner if the
+interval is shorter). Use **Pause automatic** on a row to exclude one access point.
+
+Access points are scheduled only if they have been trusted before and are not mid-onboarding
+(`awaiting_trust`, `identity_mismatch`, `queued`, `retrying`), have no active deployment, and have
+no other job in flight.
+
+**Retention is by count, not age.** The newest `BACKUP_RETENTION_PER_AP` backups per access point are
+kept (default 30). At a 24-hour interval that is about a month of history; at a 1-hour interval it is
+only 30 hours, so raise it in `.env` if you schedule often. The Backups page states the effective window.
+
+Every backup (scheduled, manual, or taken before/after a deployment) is compared with the previous
+one and labelled:
+
+| Label | Meaning |
+|---|---|
+| `baseline` | the first backup of this access point |
+| `unchanged` | the configuration is the same as the previous backup |
+| `manager` | it changed, and a manager deployment touched this access point since the previous backup |
+| `external` | it changed and no manager deployment explains it, so someone changed it on the AP |
+
+`external` changes are written to the audit log (`ap.config.changed_outside_manager`; the device
+cannot say who made the change) and counted on the dashboard for seven days. **Compare** on a backup
+shows a block-aware diff against the previous backup: a block that exists on only one side is shown
+whole as new or removed, and a block on both sides is diffed inside itself.
+
+Limits to know about:
+
+- Secret values (passphrases, keys, community strings, password hashes) are masked in diffs and are
+  **not compared**, because a device may re-encrypt a stored secret on every read and would otherwise
+  look "changed" on every backup. Changing only a secret outside the manager is therefore not detected.
+- A manager change and an outside change inside the same window cannot be told apart.
+- The normalization rules (what counts as noise) and the secret-keyword list follow documented Aruba
+  Instant CLI conventions and were tested with synthetic configurations, not captures from real
+  hardware. If every backup of an access point is flagged `external`, the device is emitting a line
+  that changes on every read: open **Compare** on two consecutive backups to find it, and report it.
+- Restoring a stored configuration onto an access point is not automated in this release.
+
+## Diagnostics: health findings and support bundles
+
+Open **Diagnostics**. It has two parts.
+
+**Health findings** are worked out from what the manager already holds about each access point; nothing is
+sent to the device to produce them. The table is sorted most urgent first, and **Details** lists every finding
+with the exact text the AP or the manager reported as evidence. They cover: the manager cannot reach the AP,
+its identity changed (do not re-trust until you know why), it is waiting for trust, the data is stale (discovery
+runs on import, re-probe and on demand, not on a schedule), the cluster reports config sync `FALSE`, the AP
+reports a reboot cause that matches crash/watchdog/kernel wording, it restarted within the last hour, an
+image-server error, an unfamiliar cluster state, a blocked or limited platform assessment, and failing,
+overdue or missing backups. "Nothing to report" is **not** proof an AP is healthy: it only reflects what was
+last read.
+
+Limits of the findings: the wording matched for reboot causes, image-server errors and swarm states comes from
+two real AP-325 captures (Instant 8.10.0.24 and AOS 10.4.1.9) and nothing else. A value the manager does not
+recognize is shown as information, quoted as written, not turned into a verdict. Run discovery again (re-probe)
+to refresh the facts: collecting a bundle does not update them.
+
+**Support bundles** run a fixed list of read-only `show` commands on one access point and keep the output
+encrypted (AES-256-GCM with the master key, bound to the bundle id) on this appliance.
+
+| Kind | Commands | Time |
+|---|---|---|
+| Quick snapshot | `show version`, `about`, `summary`, `aps`, `ap-env`, `swarm state`, `clock`, `cpu`, `memory`, `image`, `fault`, `uplink`, `config-status`, `radio-mode-history`, `network` | seconds |
+| Full support bundle | the snapshot plus `show tech-support` and `show tech-support supplemental` | minutes |
+
+- Only an administrator can start a collection, read a bundle or download it. The API accepts a profile name,
+  never a command, so this cannot be used as a remote CLI. The command lists are in
+  `services/diagnostics.py` (`COLLECTION_PROFILES`) and a test asserts that every one is a plain `show` command.
+- The worker handles **one job at a time**, so a full bundle (up to 10 minutes) delays queued backups and
+  deployments. Only one collection per access point may be queued or running.
+- A command the AP refuses, or that times out, is recorded in the bundle and the others still run (a timeout
+  stops the rest, because the session can no longer be trusted). A collection that returns nothing usable fails
+  the job and stores nothing. Limits: 24 MiB per tech-support command, 40 MiB per bundle, 10 minutes overall.
+- The newest 5 bundles per access point are kept (`DIAGNOSTIC_RETENTION_PER_AP`, 1 to 100). Deleting an access
+  point deletes its bundles.
+- **Masked downloads are best effort.** A support bundle is a dump of device state and may contain secrets. The
+  masked view and masked download remove private-key blocks, mask the value of lines such as `... key: ...`,
+  `... hash: ...`, `password`, `secret`, `psk`, `token`, `community`, mask long hex/base64 strings, and apply
+  the configuration-diff rules. This cannot be proven complete: read the file before sharing it. MAC addresses,
+  serial numbers, IP addresses and SSID names are deliberately left in because support needs them. The **raw**
+  download has no masking, asks for confirmation, and is recorded in the audit log (`diagnostics.exported`,
+  with `mode`). The audit log never contains bundle output.
+- Bundles are covered by the database dump and need the master key to be read, exactly like backups. A bundle
+  that fails its integrity check (wrong master key, damage) is reported as such and never shown.
+
+Not validated: no command in the lists has been run against more than one real access point. The AOS 10
+AP-325 lists `cpu`, `memory`, `image`, `fault`, `uplink`, `config-status`, `radio-mode-history`, `tech-support`
+and `support-commands` under `show ?`, but the argument forms and output of most of them have not been seen,
+and neither has anything from an AP-315 or AP-535 (assumed similar). Collection over **REST** has not been
+tried on a real access point and the REST `show-cmd` reply is limited by the response-size cap, so a large
+`show tech-support` is more likely to arrive complete over SSH.
+
+## Sites, floor plans and the predicted heat map
+
+Open **Sites & Maps**. Build the tree **Site → Building → Floor** (an office, or a campus with several
+buildings), then open a floor. Only administrators can change anything; other roles can look.
+
+**On a floor:**
+
+1. **Upload plan…** a PNG or JPEG of the floor (up to 10 MiB, 16000 px per side, 64 megapixels). PDF and SVG are
+   refused on purpose (SVG can carry script; neither is decoded here), so export the plan as an image first.
+   Replacing a plan with an image of a different size would leave everything drawn on the old one misaligned, so
+   it asks before discarding the scale, walls, access points and zones.
+2. **Set scale.** Click two points a known distance apart (a full wall or corridor is best) and enter the
+   distance in metres. Nothing else can be measured, and no heat map can be calculated, until this is set.
+3. **Wall** draws walls (click, click, double-click or Enter to finish; Shift for straight lines; ends snap to
+   nearby wall ends). Pick the material first; it can be changed later in the **Selected** panel.
+4. **Access point** places an AP. Link it to an inventory AP or leave it as a planned AP (for design). Transmit
+   power plus antenna gain (EIRP) per band is *your assumption*; it is not read from the AP.
+5. **RF zone** draws a polygon. A *coverage* zone has its own target signal and band; an *excluded* zone (a car
+   park, a plant room) is left out of the overall figure.
+6. **Save layout.** The layout is saved as one document. If someone else saved the same floor first you are told
+   and nothing is overwritten. Undo (Ctrl+Z), Revert, and a warning when leaving with unsaved edits are provided.
+
+**Heat map layers:** signal strength (best AP), *meets target* (pass/fail against a dBm you choose), and *APs in
+range* (how many reach the overlap threshold, to spot gaps and over-coverage). Choose a band or best of all.
+The **Coverage report** shows, for the whole plan or inside your coverage zones, the share of the area that
+meets the target and the weakest spot, per zone.
+
+**What the heat map is.** A planning *estimate*: free-space loss at 1 m (from the band's frequency), a
+log-distance falloff (path-loss exponent, default 3.0 for an office) and a typical loss for each wall the
+straight line to the AP crosses (for example drywall 3/4/5 dB, concrete 12/15/18 dB at 2.4/5/6 GHz). The
+material losses are rules of thumb, not measurements and not HPE data. It ignores furniture, people, ceilings
+and floors between levels, reflections, interference and noise, and antenna patterns, and it is **not**
+measured from your access points. Use it to compare layouts and spot obvious holes, then confirm with a survey.
+The exponent and material values are editable per floor/wall and the numbers are served from one place
+(`services/floorplans.py`, `GET /api/v1/rf/model`).
+
+The calculation runs in your browser, so the server does no heavy work. It chooses a grid no finer than 0.5 m
+and no larger than 240 cells a side, and coarsens it further if the floor, the APs and the walls would take too
+long; the panel says so when that happens (remove walls you do not need, or split the floor). The server stores
+only the drawing; plans are kept in the database (so the database dump covers them) and are not encrypted: they
+are not secrets, but treat a building plan as sensitive.
+
+Not done yet: reading real signal, client or channel data from the access points (so no measured heat map),
+multi-floor propagation, importing PDF/CAD plans, and exporting the plan with the heat map as an image or report.
+
+## Security and Network Services (read-only views)
+
+**Security** and **Network Services** show what an access point's newest stored backup says about authentication,
+access control, SNMP, logging and the HTTP proxy. Choose the access point at the top (only APs with a backup are
+listed; in an Instant cluster the configuration is shared, so use the conductor). Administrators only, because
+the content is device configuration. The configuration sections read only the stored backup. The live panels come from read-only `show` commands that run only when you press **Refresh from AP** (and at discovery). Nothing can be changed from these pages.
+
+| Page | Section | What it shows |
+|---|---|---|
+| Security | Auth servers | name, address, ports, NAS IP, whether a shared secret is stored (never the secret), which SSID profiles use it |
+| Security | How each SSID authenticates | security mode derived from the AP's own wording (shown beneath it), 802.1X, MAC authentication, auth servers, captive portal, role derivation |
+| Security | Access rules (roles) | each rule set and its rules in order |
+| Network Services | SNMP | versions seen (v1/v2c community, v3 users), trap/notify hosts, v3 users (passphrases masked) |
+| Network Services | Logging | syslog servers, levels and facilities |
+| Network Services | HTTP proxy | proxy host and port (credentials masked) |
+| both | Other configuration blocks | every block that was not recognised, so nothing is hidden |
+
+**How far to trust it.** The recognition rules follow documented Instant CLI syntax (`wlan auth-server`,
+`wlan ssid-profile`, `wlan access-rule`, `snmp-server ...`, `syslog-...`, `proxy ...`). They were written and tested
+against *synthetic* configurations, because no real running configuration has been captured yet, so stanza spellings
+on your firmware may differ. The pages therefore say "not recognised", never "not configured"; a security label such
+as "802.1X" is shown only when the AP's wording was recognised, with the raw wording next to it; and anything
+unfamiliar is listed under *Other configuration blocks*. If something you configured is missing, send the block's
+header (secrets removed) so the rule can be added.
+
+**Secrets.** Every value passes the same masking as configuration diffs; SNMPv3 user lines and proxy credentials are
+masked more strictly (every token after the user name, except protocol keywords, and every token after the proxy
+host and port). Secrets are never turned into fields. The page reads and decrypts the backup on the server and
+returns only the masked analysis.
+
+**Not built yet:** changing any of these settings (that needs verified CLI/REST syntax and the deployment engine's
+backup, canary and rollback), per-cluster-member views, and comparing settings between access points.
+
+## Live readings, and the Guests & Clients page
+
+Security, Network Services and **Guests & Clients** also show *live readings* taken from the access point itself. A
+**Refresh from AP** bar at the top of each page says when `show summary` and `show clients` were last read; the button
+queues one read-only job that runs both on the AP you chose and **replaces** the previous reading (nothing is kept as
+history). `show summary` is also read at every discovery, so the live panels fill in after you add or re-probe an AP.
+
+| Page | Live panel | Source |
+|---|---|---|
+| Security | management plane and AP-side security (terminal access, Telnet server, cluster-security DTLS, AP1X, content filtering, restricted management subnets), the RADIUS server list, the SSID table | `show summary` |
+| Network Services | NTP server, VC address/mask/gateway/DNS, syslog server slots (0.0.0.0 = unset) and level | `show summary` |
+| Guests & Clients | clients with MAC, name, IP, OS, SSID, AP, channel, type, role, signal, speed (filter and sort), counts per SSID | `show clients` |
+
+Guests & Clients also lists guest networks (an SSID whose type is guest or that has a captive portal, from the
+backup and from the AP's own network table) with how many clients are on each.
+
+What was and was not seen on real hardware:
+
+- The `show summary` layout (labels, titled tables, blank cells) was taken from two real AP-325 captures, and the
+  parser is tested against both.
+- **`show clients` has never been captured.** Its table is read by its own header row: recognised headings (MAC, name,
+  IP, OS, SSID, AP, channel, type, role, signal, speed and common spellings) are mapped, every other column is kept as
+  printed, and if no table with a MAC column is found nothing is guessed: the AP's raw answer is shown instead. A refused
+  command is shown as refused. **Signal and speed are shown exactly as printed**, never converted, because their units
+  are not confirmed (the column may be an SNR with a label such as `47(good)`, or a dBm figure).
+- Whether your firmware prints an OS (fingerprint) column is not known. Guest accounts, sponsors and portal pages are not
+  read: no command that shows them has been seen.
+
+Secrets and privacy: labels naming a key, secret, password, hash, PSK, token or community lose their value, and table
+columns with such headings are removed before anything is stored (the real AOS 10 capture printed the cluster
+Conductor Key and the internal RADIUS key in `show summary`). Client data is personal data: only administrators can
+read it, it is kept out of the access-point list every role can see, the jobs list and the audit log, and only the
+newest reading per access point is kept. In an Instant cluster read the conductor, which reports every client.
+
+## Help & CLI guide
+
+**Help & CLI guide** (bottom of the sidebar) is a searchable guide to this application and to the Aruba AP command
+line. Press `/` to jump to the search box; arrow keys move through results; Enter opens one. Several words must all
+match; `tech support`, `tech-support` and `techsupport` find the same entries; a misspelling offers "Did you mean".
+Filter by kind (guides, CLI recipes, CLI commands, config syntax, troubleshooting) and by verification level. Other
+pages carry small "Help" links that open the matching entry.
+
+**Every entry says how well it is verified**, because a CLI guide that mixes "seen on your AP" with "should work"
+misleads:
+
+| Level | Meaning |
+|---|---|
+| Seen on your AP | output of the command was captured from a real access point in this project, shown as a sanitised sample with the models and firmware it was seen on |
+| Listed by your AP | the command's name appeared in an AP's own `show ?` help (an AP-325 on AOS 10.4.1.9); what it accepts and prints has not been seen |
+| Expected, unverified | from published Aruba Instant syntax as understood; not seen on your hardware; try it on a test AP first |
+| This application | how this application behaves; covered by its automated tests |
+
+The **command index** is every top-level `show` command that AP-325 printed (202), with the AP's own one-line
+description when it gave one, exactly as printed; some descriptions look misattributed (`clients` reads "Dynamic DNS
+client list") and are shown unchanged. Commands whose names suggest keys, certificates or heavy output carry a caution.
+The guide documents only read-only commands, and a test checks that the commands this application runs on your APs
+(discovery and support bundles) are all documented and that nothing risky is claimed as something it runs.
+Nothing is copied from Aruba/HPE documentation; samples come from real captures with identifying values and secrets
+replaced.
+
+**Keeping it honest.** The content is a data module (`services/help_content.py`) plus the verbatim command list
+(`data/ap325_aos10_show_commands.json`), shipped with each release and read-only at run time (`GET /api/v1/help`,
+any signed-in user). When you capture a command's output, promote its entry from *listed* to *observed*, add the
+sanitised sample and the platform it came from, and the tests insist on that evidence (they also reject sample output
+on anything not observed, and any secret, MAC address, serial or private address in a sample). Configuration-syntax
+entries stay *expected* until a real running configuration has been seen. The first things worth capturing:
+`show running-config`, `show clock`, `show cpu`, `show memory`, `show uplink`, and anything from an AP-315 or AP-535.
+
+## Off-host copies
+
+The appliance's backups live in its own database. If the VM is lost they are lost with it, so
+**Backups, then Configure off-host copy** copies each new backup somewhere else.
+
+- Each backup is encrypted on the appliance (AES-256-GCM, key derived from the master key) before it leaves.
+  File names are `<UTC timestamp>_<backup id>.arubabak` and carry no access-point name or address.
+- Only the worker contacts the destination, so the API container needs no outbound access.
+- **SFTP server**: the server's SSH host key is fetched by the worker, shown to you as a SHA-256
+  fingerprint, and pinned only after you confirm it. Uploads go only to a server presenting exactly
+  that key. Sign in with a password or an unencrypted private key (stored encrypted with the master key,
+  never returned by the API or written to logs).
+- **Mounted folder**: the worker container is read-only, so mount a writable host folder (NFS, SMB, USB)
+  with a Compose override, and enter the path inside the container:
+
+  ```yaml
+  # /opt/aruba-manager/compose.override.yaml
+  services:
+    worker:
+      volumes:
+        - /mnt/nas/aruba-backups:/exports
+  ```
+
+  Then `sudo chown 65532:65532 /mnt/nas/aruba-backups`, `docker compose up -d worker`, and use the path
+  `/exports`. **Test connection** saves the target and has the worker write and remove a small file.
+- When a target is first enabled, each access point's most recent backup is copied so a copy exists
+  immediately; older history is not back-filled.
+- Failed copies are retried after 5 minutes, 15 minutes, 1 hour, 4 hours, then every 12 hours, and are
+  shown as failing on the Backups page and the dashboard until one succeeds.
+- The appliance never deletes remote copies. Retention at the destination is your policy.
+
+**Back up the master key separately from everything else.** The off-host copies and the database
+backup are both unreadable without `/opt/aruba-manager/secrets/master_key`, and the key is not stored
+with the copies. Keep it somewhere that survives the loss of the VM (a password manager or sealed
+envelope) and do not store it beside the copies.
+
+Reading a copy without the appliance (disaster recovery). The tool needs only Python 3 and
+`python3-cryptography`:
+
+```bash
+python3 scripts/decrypt-offhost-backup.py --master-key-file /path/to/master_key 20261121T120000Z_<id>.arubabak
+python3 scripts/decrypt-offhost-backup.py --master-key-file /path/to/master_key FILE -o ap.cfg   # write the configuration (mode 0600)
+```
+
+It prints which access point and when, refuses to overwrite an existing file without `--force`, and
+exits with an error for a wrong key, a modified file, or a file that is not an Aruba Manager backup.
+
 ## Secret file ownership
 
 Docker Compose mounts each file in `secrets/` into the containers as a bind mount
@@ -169,6 +460,15 @@ Continue only after trust, backup, ownership, drift, and profile checks pass.
 ### `central_managed`
 
 AOS 10 detected. Use Aruba Central; do not attempt local Instant writes.
+
+### `externally_managed`
+
+Discovery reads `show summary`. If the access point reports `Managed Via` with any value other than
+`Local` (for example AirWave or Central), its configuration belongs to that service and a change made
+here would be overwritten or rejected, so writes are blocked. The reason shown quotes the exact value the
+access point reported. The rule was written from one real access point that reported `Local`; if a
+locally managed access point is wrongly blocked, the value in the reason is what to report. An access
+point that does not report a `Managed Via` value is not affected.
 
 ### `catalog_refresh_required`
 

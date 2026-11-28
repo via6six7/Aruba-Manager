@@ -1,9 +1,19 @@
 from __future__ import annotations
 
-from app.adapters.base import DiscoveryResult, DeviceProtocolError
-from app.adapters.parsers import normalize_cli_output, parse_discovery
+import time
+
+from app.adapters.base import (
+    CollectSpec,
+    DeviceAuthenticationError,
+    DeviceProtocolError,
+    DiscoveryResult,
+    NetworkUnavailable,
+    section_result,
+)
+from app.adapters.parsers import clean_raw_output, cli_rejection, normalize_cli_output, parse_discovery, parse_identity
+from app.adapters.tables import parse_summary_facts
 from app.adapters.rest import ArubaInstantRestSession
-from app.adapters.ssh import run_ssh_commands, run_ssh_config_commands
+from app.adapters.ssh import collect_ssh_sections, run_ssh_commands, run_ssh_config_commands
 from app.wlan import rest_profile_requires_replacement, rest_ssid_payload, ssh_ssid_commands
 
 
@@ -11,6 +21,8 @@ _DISCOVERY_COMMANDS = [
     "show version",
     "show summary",
     "show aps",
+    "show ap-env",
+    "show swarm state",
     "show network",
     "show running-config",
 ]
@@ -58,9 +70,71 @@ class ArubaInstantRestAdapter:
                 "ssh": False,
                 "rest_show_commands": list(outputs),
             },
-            device_data={"warnings": warnings, "raw_commands_collected": list(outputs)},
+            device_data={"warnings": warnings, "raw_commands_collected": list(outputs), "identity": parse_identity(outputs), "summary_facts": parse_summary_facts(outputs.get("show summary"))},
             configuration=outputs.get("show running-config", ""),
         )
+
+    def collect(self, specs: list[CollectSpec], *, total_limit: int, overall_timeout: float) -> list[dict]:
+        """Run allow-listed read-only commands over REST; one section per command.
+
+        A command the AP refuses or that fails is recorded and the rest still run. Two timeouts in a
+        row mean the AP has stopped answering, so the remainder is skipped rather than waited on.
+        A changed TLS certificate (DeviceIdentityMismatch) is not recorded: it aborts the job.
+        """
+        sections: list[dict] = []
+        used, timeouts, aborted = 0, 0, None
+        began_all = time.monotonic()
+        self.session.login()
+        try:
+            for spec in specs:
+                elapsed = time.monotonic() - began_all
+                if aborted is None and elapsed >= overall_timeout:
+                    aborted = "the overall collection time limit was reached"
+                if aborted is None and used >= total_limit:
+                    aborted = "the bundle size limit was reached"
+                if aborted:
+                    sections.append(section_result(spec.command, "skipped", message=f"not run: {aborted}"))
+                    continue
+                budget = max(min(spec.max_bytes, total_limit - used), 1)
+                timeout = max(min(spec.timeout_seconds, overall_timeout - elapsed), 1.0)
+                began = time.monotonic()
+                try:
+                    # JSON escaping makes the reply larger than the text it carries, hence the headroom.
+                    raw = self.session.show(spec.command, timeout=timeout, max_bytes=budget * 2 + 4096)
+                except NetworkUnavailable as exc:
+                    took = time.monotonic() - began
+                    timed_out = "timed out" in str(exc).lower()
+                    timeouts = timeouts + 1 if timed_out else 0
+                    sections.append(section_result(spec.command, "timeout" if timed_out else "failed", seconds=took, message=str(exc)[:300]))
+                    if timeouts >= 2:
+                        aborted = "the AP stopped answering"
+                    continue
+                except DeviceAuthenticationError as exc:
+                    sections.append(section_result(spec.command, "failed", seconds=time.monotonic() - began, message=str(exc)[:300]))
+                    aborted = "the REST session was no longer accepted"
+                    continue
+                except DeviceProtocolError as exc:
+                    sections.append(section_result(spec.command, "error", seconds=time.monotonic() - began, message=str(exc)[:300]))
+                    timeouts = 0
+                    continue
+                timeouts = 0
+                text = clean_raw_output(raw, spec.command)
+                encoded = text.encode("utf-8", errors="replace")
+                truncated = len(encoded) > budget
+                if truncated:
+                    text = encoded[:budget].decode("utf-8", errors="ignore")
+                used += min(len(encoded), budget)
+                took = time.monotonic() - began
+                rejection = cli_rejection(text)
+                if truncated:
+                    sections.append(section_result(spec.command, "truncated", text, took, f"output was longer than {budget} bytes and was cut"))
+                elif rejection:
+                    sections.append(section_result(spec.command, "error", text, took, f"the AP refused it: {rejection}"))
+                else:
+                    sections.append(section_result(spec.command, "ok", text, took))
+        finally:
+            self.session.logout()
+        return sections
 
     def backup(self) -> str:
         self.session.login()
@@ -129,6 +203,18 @@ class ArubaInstantSSHAdapter:
         )
         return {command: normalize_cli_output(value, command) for command, value in raw.items()}
 
+    def collect(self, specs: list[CollectSpec], *, total_limit: int, overall_timeout: float) -> list[dict]:
+        return collect_ssh_sections(
+            host=self.address,
+            port=self.port,
+            username=self.username,
+            password=self.password,
+            expected_host_key_line=self.expected_host_key_line,
+            specs=specs,
+            total_limit=total_limit,
+            overall_timeout=overall_timeout,
+        )
+
     def discover(self) -> DiscoveryResult:
         outputs = self._run(_DISCOVERY_COMMANDS)
         parsed = parse_discovery(outputs, "ssh")
@@ -139,7 +225,7 @@ class ArubaInstantSSHAdapter:
                 "ssh": True,
                 "ssh_show_commands": list(outputs),
             },
-            device_data={"raw_commands_collected": list(outputs)},
+            device_data={"raw_commands_collected": list(outputs), "identity": parse_identity(outputs), "summary_facts": parse_summary_facts(outputs.get("show summary"))},
             configuration=outputs.get("show running-config", ""),
         )
 

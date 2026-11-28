@@ -7,6 +7,11 @@
   <meta name="referrer" content="no-referrer">
   <title>Aruba Standalone Manager</title>
   <link rel="stylesheet" href="/styles.css">
+  <script src="/rfmodel.js" defer></script>
+  <script src="/floorplan.js" defer></script>
+  <script src="/netservices.js" defer></script>
+  <script src="/helpsearch.js" defer></script>
+  <script src="/help.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -37,14 +42,20 @@
       <nav id="nav" aria-label="Primary navigation">
         <button data-page="dashboard" class="active">Dashboard</button>
         <button data-page="aps">Access Points</button>
+        <button data-page="sites">Sites &amp; Maps</button>
+        <button data-page="security">Security</button>
+        <button data-page="netsvc">Network Services</button>
+        <button data-page="guests">Guests &amp; Clients</button>
         <button data-page="platforms">Platform Catalog</button>
         <button data-page="wireless">Wireless Profiles</button>
         <button data-page="deployments">Deployments</button>
         <button data-page="compliance">Compliance</button>
         <button data-page="credentials">Credentials</button>
         <button data-page="backups">Backups</button>
+        <button data-page="diagnostics">Diagnostics</button>
         <button data-page="jobs">Jobs</button>
         <button data-page="audit">Audit</button>
+        <button data-page="help">Help &amp; CLI guide</button>
       </nav>
       <div class="sidebar-footer">
         <div><span class="health-dot"></span><span>Control plane online</span></div>
@@ -85,20 +96,113 @@
               <div class="panel-heading"><div><p class="eyebrow">Desired state</p><h2>Compliance</h2></div></div>
               <div id="compliance-summary" class="metric-list"></div>
             </section>
+            <section class="panel span-2">
+              <div class="panel-heading"><div><p class="eyebrow">Recovery readiness</p><h2>Backup health</h2></div><button class="link-button" data-nav="backups">View all</button></div>
+              <div class="table-wrap"><table><thead><tr><th>Access point</th><th>State</th><th>Last successful</th><th>Problem</th></tr></thead><tbody id="dashboard-backup-body"></tbody></table></div>
+              <p id="dashboard-backup-empty" class="muted panel-note hidden">Every access point has a recent successful backup.</p>
+            </section>
+            <section class="panel">
+              <div class="panel-heading"><div><p class="eyebrow">Change detection</p><h2>Backups</h2></div></div>
+              <div id="backup-health-summary" class="metric-list"></div>
+            </section>
           </div>
         </section>
 
         <section id="page-aps" class="page">
-          <div class="section-toolbar"><p class="muted">Import probes public identity material first. Credentials are withheld until a fingerprint is explicitly trusted.</p><button class="primary" data-open="add-ap">Add access point</button></div>
+          <div class="section-toolbar"><p class="muted">Import probes public identity material first. Credentials are withheld until a fingerprint is explicitly trusted. <button type="button" class="help-link" data-help="g-start">Adding your first AP</button></p><button class="primary" data-open="add-ap">Add access point</button></div>
           <section class="panel">
             <div class="table-wrap"><table><thead><tr><th>Name</th><th>Management IP</th><th>Model</th><th>Serial</th><th>Firmware</th><th>Protocol</th><th>Status</th><th>Compatibility</th><th>Last seen</th><th>Actions</th></tr></thead><tbody id="ap-table-body"></tbody></table></div>
             <div id="ap-empty" class="empty hidden"><h3>No access points imported</h3><p>Add an AP to begin the identity-trust and discovery workflow.</p></div>
           </section>
         </section>
 
+        <section id="page-sites" class="page">
+          <div class="sites-layout">
+            <aside class="panel">
+              <div class="panel-heading"><div><p class="eyebrow">Sites</p><h2>Offices and campuses</h2></div><button id="add-site-button" type="button" class="secondary">Add site</button></div>
+              <div id="site-tree" class="site-tree"></div>
+            </aside>
+            <section class="panel floor-panel">
+              <div id="floor-empty" class="panel-body"><p class="muted">Add a site, then a building, then a floor. Open a floor to upload its plan, set the scale, draw walls and RF zones, place access points and see a predicted heat map. <button type="button" class="help-link" data-help="g-sites">Read the guide</button></p></div>
+              <div id="floor-editor" class="hidden">
+                <div class="panel-heading">
+                  <div><p id="fp-crumb" class="eyebrow"></p><h2 id="fp-title"></h2></div>
+                  <div class="fp-head-actions"><button type="button" class="help-link" data-help="g-sites">Help</button><span id="fp-state" class="status ok">saved</span>
+                    <button id="fp-upload" type="button" class="secondary">Upload plan…</button>
+                    <button id="fp-remove-plan" type="button" class="danger-button">Remove plan</button>
+                    <input id="fp-file" type="file" accept="image/png,image/jpeg" class="hidden"></div>
+                </div>
+                <div id="fp-toolbar" class="fp-toolbar">
+                  <div class="fp-tools" role="group" aria-label="Drawing tools">
+                    <button type="button" class="tool active" data-tool="select" title="Select, move and edit (Delete removes)">Select</button>
+                    <button type="button" class="tool" data-tool="scale" title="Click two points a known distance apart">Set scale</button>
+                    <button type="button" class="tool" data-tool="wall" title="Click to start, click to continue, double-click or Enter to finish. Hold Shift for straight lines.">Wall</button>
+                    <button type="button" class="tool" data-tool="zone" title="Click corners, double-click or Enter to close">RF zone</button>
+                    <button type="button" class="tool" data-tool="ap" title="Click to place an access point">Access point</button>
+                  </div>
+                  <label class="inline">Wall material<select id="fp-material"></select></label>
+                  <div class="fp-zoom"><button id="fp-zoom-out" type="button" class="secondary" aria-label="Zoom out">−</button><button id="fp-zoom-fit" type="button" class="secondary">Fit</button><button id="fp-zoom-in" type="button" class="secondary" aria-label="Zoom in">+</button></div>
+                  <div class="fp-save"><button id="fp-undo" type="button" class="secondary">Undo</button><button id="fp-revert" type="button" class="secondary">Revert</button><button id="fp-save" type="button" class="primary">Save layout</button></div>
+                </div>
+                <p id="fp-hint" class="muted fp-hint"></p>
+                <div class="fp-main">
+                  <div class="fp-canvas-wrap"><canvas id="fp-canvas" width="900" height="620" tabindex="0" aria-label="Floor plan editor"></canvas></div>
+                  <aside class="fp-side">
+                    <section class="fp-box"><h3>Heat map</h3>
+                      <label class="check-row"><input id="fp-heat-on" type="checkbox" checked><span>Show predicted heat map</span></label>
+                      <label>Show<select id="fp-layer"><option value="signal">Signal strength</option><option value="coverage">Meets target (pass / fail)</option><option value="overlap">APs in range (overlap)</option></select></label>
+                      <label>Band<select id="fp-band"><option value="any">Best of all bands</option><option value="24">2.4 GHz</option><option value="5">5 GHz</option><option value="6">6 GHz</option></select></label>
+                      <label>Target signal (dBm)<input id="fp-target" type="number" min="-100" max="-30" step="1" value="-67"></label>
+                      <label>Overlap threshold (dBm)<input id="fp-overlap" type="number" min="-100" max="-30" step="1" value="-70"></label>
+                      <label>Path-loss exponent<input id="fp-exponent" type="number" min="1.5" max="6" step="0.1" value="3"></label>
+                      <label>Opacity<input id="fp-opacity" type="range" min="10" max="100" value="70"></label>
+                      <canvas id="fp-legend" width="240" height="38" aria-label="Signal colour legend"></canvas>
+                      <p id="fp-heat-status" class="muted"></p>
+                    </section>
+                    <section class="fp-box"><h3>Selected</h3><div id="fp-inspector"></div></section>
+                    <section class="fp-box"><h3>Coverage report</h3><div id="fp-report"></div></section>
+                    <p id="fp-notice" class="fine-print"></p>
+                  </aside>
+                </div>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section id="page-security" class="page">
+          <div class="section-toolbar nc-toolbar">
+            <label class="inline">Access point<select id="sec-ap"></select></label>
+            <p id="sec-source" class="muted"></p>
+            <button type="button" class="help-link" data-help="g-security-pages">How to read this page</button><button id="refresh-security-button" type="button" class="secondary">Refresh</button>
+          </div>
+          <p class="callout nc-notice"><strong>Read-only view of the latest backup</strong><span id="sec-notice">Secret values are masked. Choose an access point that has a backup.</span></p>
+          <div id="sec-body"></div>
+        </section>
+
+        <section id="page-netsvc" class="page">
+          <div class="section-toolbar nc-toolbar">
+            <label class="inline">Access point<select id="nsv-ap"></select></label>
+            <p id="nsv-source" class="muted"></p>
+            <button type="button" class="help-link" data-help="g-security-pages">How to read this page</button><button id="refresh-netsvc-button" type="button" class="secondary">Refresh</button>
+          </div>
+          <p class="callout nc-notice"><strong>Read-only view of the latest backup</strong><span id="nsv-notice">Secret values are masked. Choose an access point that has a backup.</span></p>
+          <div id="nsv-body"></div>
+        </section>
+
+        <section id="page-guests" class="page">
+          <div class="section-toolbar nc-toolbar">
+            <label class="inline">Access point<select id="gst-ap"></select></label>
+            <p id="gst-source" class="muted"></p>
+            <button type="button" class="help-link" data-help="g-guests-clients">How to read this page</button>
+            <button id="refresh-guests-button" type="button" class="secondary">Refresh</button>
+          </div>
+          <p class="callout nc-notice"><strong>Read-only. Contains personal data.</strong><span id="gst-notice">Client names, MAC addresses and IP addresses are shown to administrators only.</span></p>
+          <div id="gst-body"></div>
+        </section>
+
         <section id="page-platforms" class="page">
           <div class="section-toolbar">
-            <p class="muted">Model and firmware policy is data-driven. Unknown, AOS 10, or out-of-range devices remain inventory/backup only until a reviewed catalog update permits writes.</p>
+            <p class="muted">Model and firmware policy is data-driven. Unknown, AOS 10, or out-of-range devices remain inventory/backup only until a reviewed catalog update permits writes. <button type="button" class="help-link" data-help="g-compat">What the statuses mean</button></p>
             <label class="compact-search">Filter<input id="platform-filter" type="search" placeholder="AP-515, Wi-Fi 6, outdoor…" autocomplete="off"></label>
           </div>
           <div id="platform-summary" class="summary-grid compact"></div>
@@ -137,12 +241,64 @@
         </section>
 
         <section id="page-backups" class="page">
-          <div class="section-toolbar"><p class="muted">Backups are encrypted at rest and integrity checked before export.</p></div>
-          <section class="panel"><div class="table-wrap"><table><thead><tr><th>AP</th><th>Created</th><th>Reason</th><th>Protocol</th><th>Size</th><th>SHA-256</th><th>Actions</th></tr></thead><tbody id="backup-table-body"></tbody></table></div></section>
+          <div class="panel-grid backup-grid">
+            <section class="panel">
+              <div class="panel-heading"><div><p class="eyebrow">Schedule</p><h2>Automatic backups</h2></div><span id="scheduler-badge"></span></div>
+              <form id="backup-policy-form" class="panel-body">
+                <label class="check-row"><input id="policy-enabled" type="checkbox"><span>Back up every eligible access point automatically<small>Uses the same job queue, retries and audit trail as a manual backup. A manual or pre-deployment backup also restarts the interval.</small></span></label>
+                <label>Back up every<select id="policy-interval">
+                  <option value="1">1 hour</option><option value="4">4 hours</option><option value="6">6 hours</option><option value="12">12 hours</option>
+                  <option value="24">24 hours</option><option value="48">2 days</option><option value="168">7 days</option>
+                </select></label>
+                <p id="policy-status" class="muted"></p>
+                <p id="policy-retention" class="muted"></p>
+                <p id="policy-error" class="form-error" role="alert"></p>
+                <div class="panel-actions"><button id="policy-save" type="submit" class="primary">Save schedule</button></div>
+              </form>
+            </section>
+            <section class="panel">
+              <div class="panel-heading"><div><p class="eyebrow">Off-host copy</p><h2>Encrypted copy elsewhere</h2></div><span id="offhost-badge"></span></div>
+              <div id="offhost-summary" class="metric-list"></div>
+              <div class="panel-body"><button id="configure-export-button" type="button" class="secondary">Configure off-host copy…</button></div>
+            </section>
+          </div>
+          <section class="panel">
+            <div class="panel-heading"><div><p class="eyebrow">Per access point</p><h2>Backup status</h2></div><button type="button" class="help-link" data-help="g-backups">How backups work</button></div>
+            <div class="table-wrap"><table><thead><tr><th>Access point</th><th>State</th><th>Last successful</th><th>Next scheduled</th><th>Last failure</th><th>Actions</th></tr></thead><tbody id="backup-status-body"></tbody></table></div>
+          </section>
+          <section class="panel">
+            <div class="panel-heading"><div><p class="eyebrow">History</p><h2>Configuration backups</h2></div><p class="muted">Encrypted at rest and integrity checked. Compare shows what changed since the previous backup.</p></div>
+            <div class="table-wrap"><table><thead><tr><th>AP</th><th>Created</th><th>Reason</th><th>Change</th><th>Off-host</th><th>Protocol</th><th>Size</th><th>SHA-256</th><th>Actions</th></tr></thead><tbody id="backup-table-body"></tbody></table></div>
+          </section>
+        </section>
+
+        <section id="page-diagnostics" class="page">
+          <div class="section-toolbar"><p class="muted">Health checks are worked out from what the manager already knows about each access point. A support bundle runs a fixed set of read-only show commands on the AP and keeps the output encrypted.</p><button type="button" class="help-link" data-help="g-health">About diagnostics</button><button id="refresh-diagnostics-button" class="secondary">Refresh</button></div>
+          <div id="diag-summary" class="details-grid"></div>
+          <section class="panel">
+            <div class="panel-heading"><div><p class="eyebrow">Per access point</p><h2>Health</h2></div><p class="muted">Most urgent first. Findings quote what the AP or the manager reported; nothing is guessed.</p></div>
+            <div class="table-wrap"><table><thead><tr><th>Access point</th><th>Health</th><th>Top finding</th><th>Last support bundle</th><th>Actions</th></tr></thead><tbody id="diag-table-body"></tbody></table></div>
+          </section>
+        </section>
+
+        <section id="page-help" class="page">
+          <div class="help-layout">
+            <div class="help-left">
+              <div class="panel help-search-panel">
+                <label class="help-search"><span class="sr-only">Search the help</span><input id="help-query" type="search" placeholder="Search guides, commands and symptoms…   (press / to jump here)" autocomplete="off" maxlength="200" spellcheck="false"></label>
+                <div id="help-kinds" class="chip-row" role="group" aria-label="Filter by kind"></div>
+                <div id="help-levels" class="chip-row" role="group" aria-label="Filter by how well verified"></div>
+                <p id="help-count" class="muted" role="status" aria-live="polite"></p>
+                <p id="help-suggest" class="muted"></p>
+              </div>
+              <div id="help-results" class="help-results" role="listbox" aria-label="Search results"></div>
+            </div>
+            <article id="help-detail" class="panel help-detail" aria-live="polite"></article>
+          </div>
         </section>
 
         <section id="page-jobs" class="page">
-          <div class="section-toolbar"><p class="muted">Durable PostgreSQL-backed work queue with retries, stage checkpoints, and sanitized errors.</p><button id="refresh-jobs-button" class="secondary">Refresh</button></div>
+          <div class="section-toolbar"><p class="muted">Durable PostgreSQL-backed work queue with retries, stage checkpoints, and sanitized errors.</p><button type="button" class="help-link" data-help="g-jobs">About jobs</button><button id="refresh-jobs-button" class="secondary">Refresh</button></div>
           <section class="panel"><div class="table-wrap"><table><thead><tr><th>Created</th><th>Type</th><th>AP</th><th>Status</th><th>Attempt</th><th>Result / error</th></tr></thead><tbody id="job-table-body"></tbody></table></div></section>
         </section>
 
@@ -278,6 +434,97 @@
       <pre id="deployment-verification-json" class="json-block"></pre>
       <div class="dialog-actions"><button id="deployment-rollback-button" type="button" class="danger-safe hidden">Queue rollback</button><button type="button" class="secondary" data-close="deployment-details">Close</button></div>
     </div>
+  </dialog>
+
+  <dialog id="export-dialog">
+    <form id="export-form" class="dialog-card wide">
+      <div class="dialog-heading"><div><p class="eyebrow">Off-host copy</p><h2>Encrypted backup copy</h2></div><button type="button" class="icon-button" data-close="export" aria-label="Close">×</button></div>
+      <p class="muted">Every new backup is encrypted on this appliance and then copied here. Copies can only be read with this appliance's master key, so keep that key backed up separately from the VM. File names do not reveal which access point a copy belongs to.</p>
+      <div class="form-grid">
+        <label>Destination<select id="export-kind"><option value="sftp">SFTP server</option><option value="local">Mounted folder</option></select></label>
+        <label class="check-row"><input id="export-enabled" type="checkbox" checked><span>Copy new backups<small>Turn off to pause without losing the settings.</small></span></label>
+      </div>
+      <div id="export-sftp-fields" class="form-grid">
+        <label>Host<input id="export-host" placeholder="backup.example.net or 10.0.0.5" autocomplete="off"></label>
+        <label>Port<input id="export-port" inputmode="numeric" value="22"></label>
+        <label>Username<input id="export-username" autocomplete="off"></label>
+        <label>Sign in with<select id="export-auth"><option value="password">Password</option><option value="key">Private key</option></select></label>
+        <label id="export-password-label">Password<input id="export-password" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved password"></label>
+        <label id="export-key-label" class="hidden">Private key (unencrypted OpenSSH or PEM)<textarea id="export-key" rows="4" autocomplete="off" placeholder="Leave blank to keep the saved key"></textarea></label>
+        <label class="span-2">Folder on the server<input id="export-remote-dir" value="aruba-manager-backups" autocomplete="off"></label>
+        <div class="span-2 trust-box">
+          <div class="trust-box-row"><div><strong>Server identity</strong><small id="export-hostkey-status" class="muted">No host key pinned yet.</small></div><button id="export-fetch-hostkey" type="button" class="secondary">Fetch host key</button></div>
+          <code id="export-fingerprint" class="mono hidden"></code>
+          <label id="export-trust-row" class="check-row hidden"><input id="export-trust" type="checkbox"><span>I checked this fingerprint with the server's administrator<small>Uploads only go to a server presenting exactly this key.</small></span></label>
+        </div>
+      </div>
+      <div id="export-local-fields" class="form-grid hidden">
+        <label class="span-2">Folder path inside the worker container<input id="export-path" placeholder="/exports" autocomplete="off"></label>
+        <p class="muted span-2">The worker container is read-only. Mount a writable host folder (for example an NFS or SMB share) at this path with a Compose override, then test the connection.</p>
+      </div>
+      <p id="export-error" class="form-error" role="alert"></p>
+      <p id="export-result" class="muted" role="status"></p>
+      <div class="dialog-actions"><button id="export-remove" type="button" class="danger-button">Remove</button><button id="export-test" type="button" class="secondary">Test connection</button><button type="button" class="secondary" data-close="export">Cancel</button><button type="submit" class="primary">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="diff-dialog">
+    <div class="dialog-card extra-wide">
+      <div class="dialog-heading"><div><p class="eyebrow">Configuration history</p><h2 id="diff-title">What changed</h2></div><button type="button" class="icon-button" data-close="diff" aria-label="Close">×</button></div>
+      <div id="diff-meta" class="details-grid"></div>
+      <p id="diff-notice" class="muted"></p>
+      <div id="diff-summary" class="diff-summary"></div>
+      <div id="diff-body" class="diff"></div>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="diff">Close</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="diag-dialog">
+    <div class="dialog-card extra-wide">
+      <div class="dialog-heading"><div><p class="eyebrow">Diagnostics</p><h2 id="diag-title">Access point</h2></div><button type="button" class="icon-button" data-close="diag" aria-label="Close">×</button></div>
+      <div id="diag-meta" class="details-grid"></div>
+      <h3>Findings</h3>
+      <div id="diag-findings" class="finding-list"></div>
+      <h3>Support bundles</h3>
+      <div class="callout"><strong>What a support bundle is</strong><span>The output of a fixed list of read-only <code>show</code> commands, saved encrypted on this appliance. It can contain secrets because it is a dump of device state. Only administrators can read or download it, and every download is recorded in the audit log.</span></div>
+      <div id="diag-collect-row" class="panel-actions"><button id="diag-collect-snapshot" type="button" class="secondary">Collect quick snapshot</button><button id="diag-collect-full" type="button" class="primary">Collect full support bundle…</button></div>
+      <p id="diag-collect-note" class="muted"></p>
+      <div class="table-wrap"><table><thead><tr><th>Collected</th><th>Kind</th><th>Result</th><th>Commands</th><th>Size</th><th>Actions</th></tr></thead><tbody id="diag-bundle-body"></tbody></table></div>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="diag">Close</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="bundle-dialog">
+    <div class="dialog-card extra-wide">
+      <div class="dialog-heading"><div><p class="eyebrow">Support bundle</p><h2 id="bundle-title">Bundle</h2></div><button type="button" class="icon-button" data-close="bundle" aria-label="Close">×</button></div>
+      <div id="bundle-meta" class="details-grid"></div>
+      <div class="table-wrap"><table><thead><tr><th>Command</th><th>Result</th><th>Size</th><th>Took</th><th>Note</th><th></th></tr></thead><tbody id="bundle-command-body"></tbody></table></div>
+      <p id="bundle-output-note" class="muted">Choose View to read a command's output here. Secrets are masked on screen and in the default download.</p>
+      <pre id="bundle-output" class="diag-output hidden"></pre>
+      <div class="dialog-actions"><button id="bundle-download-raw" type="button" class="danger-button">Download raw…</button><button id="bundle-download-masked" type="button" class="primary">Download masked</button><button type="button" class="secondary" data-close="bundle">Close</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="name-dialog">
+    <form id="name-form" class="dialog-card">
+      <div class="dialog-heading"><div><p class="eyebrow" id="name-eyebrow">Sites</p><h2 id="name-title">Add</h2></div><button type="button" class="icon-button" data-close="name" aria-label="Close">×</button></div>
+      <label>Name<input id="name-input" required maxlength="128" autocomplete="off"></label>
+      <label id="name-extra-row">Address <span class="optional">optional</span><input id="name-extra" maxlength="256" autocomplete="off"></label>
+      <label id="name-level-row" class="hidden">Level (0 = ground, -1 = basement)<input id="name-level" type="number" min="-20" max="200" value="0"></label>
+      <label>Notes <span class="optional">optional</span><textarea id="name-notes" rows="3" maxlength="2000"></textarea></label>
+      <p id="name-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="name">Cancel</button><button type="submit" class="primary">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="scale-dialog">
+    <form id="scale-form" class="dialog-card">
+      <div class="dialog-heading"><div><p class="eyebrow">Floor plan</p><h2>Set the scale</h2></div><button type="button" class="icon-button" data-close="scale" aria-label="Close">×</button></div>
+      <p class="muted">You marked two points on the plan. How far apart are they in real life? Pick two points a long way apart (a full wall or corridor) for the best accuracy.</p>
+      <label>Real distance in metres<input id="scale-meters" type="number" min="0.1" max="2000" step="0.01" required></label>
+      <p id="scale-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="scale">Cancel</button><button type="submit" class="primary">Set scale</button></div>
+    </form>
   </dialog>
 
   <dialog id="password-dialog">

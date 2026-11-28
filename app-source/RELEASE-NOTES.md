@@ -1,3 +1,39 @@
+# Aruba Standalone Manager - package v0.1.5.2-alpha.1 (application release 0.1.4.5)
+
+Package date: 2026-11-21. Built on v0.1.5.1-alpha.2 (the web GUI freeze fix), which this package keeps.
+
+## What is new
+
+- **Scheduled backups and change history.** A scheduler in the worker, per-AP pause, every backup labelled
+  baseline / unchanged / manager / external, a block-aware diff with secrets masked, encrypted off-host copies (SFTP with a
+  pinned host key, or a mounted folder), backup health on the dashboard.
+- **Identity and operating-mode facts** read from real output: model from `show version` (an AP's *name* can no longer
+  change its detected model), managed-via, cluster role, virtual-controller address, AP class, uptime and reboot cause.
+- **Diagnostics.** Per-AP health findings that quote their evidence, and on-demand support bundles (`show tech-support` and
+  a health snapshot) stored encrypted, viewed and downloaded masked (best effort) or raw (audited).
+- **Sites & Maps.** Site, building and floor; uploaded floor plans with a scale; walls, RF zones and access points; a
+  *predicted* (not measured) heat map with a per-zone coverage report.
+- **Security, Network Services and Guests & Clients.** Read-only views of authentication, access rules, SNMP, syslog and
+  proxy from the latest backup, plus live panels and a client table read from the AP (`show summary`, `show clients`).
+- **Help & CLI guide.** A searchable guide whose every entry is labelled by how well it is verified.
+- Fixes: SSH host-key probing never worked before (every probe reported "unreachable"); dialog sizing.
+
+## What is NOT validated
+
+- Nothing here has been run against a real NAS, a multi-AP cluster, an AP-315 or an AP-535.
+- Only two AP-325 captures exist (Instant 8.10.0.24 and AOS 10.4.1.9). The `show clients` table layout and the
+  running-configuration stanza names used by the Security and Network Services configuration sections have never been seen
+  on real hardware: those parsers are tested on synthetic data and say "not recognised" rather than guess.
+- The heat map is a planning estimate with rule-of-thumb wall losses; it has not been compared with a site survey.
+- Support-bundle collection over REST has not been tried on a real AP.
+
+## Upgrading
+
+Migrations `0004` to `0007` run automatically at start-up. Take a database backup and keep the master key before upgrading
+(see docs/UPGRADE.md).
+
+---
+
 # Aruba Standalone Manager v0.1.4.5 release notes
 
 Release date: 2026-11-02

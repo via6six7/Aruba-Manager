@@ -30,6 +30,31 @@ class UnsupportedDevice(AdapterError):
     code = "unsupported_device"
 
 
+@dataclass(frozen=True, slots=True)
+class CollectSpec:
+    """One allow-listed read-only command for a diagnostics collection, with its own limits."""
+
+    command: str
+    timeout_seconds: float  # how long to wait for this command to finish
+    max_bytes: int          # output beyond this is dropped and the section marked truncated
+    heavy: bool = False     # slow, large support-bundle commands
+
+
+def section_result(
+    command: str, status: str, output: str = "", seconds: float | None = None, message: str | None = None
+) -> dict[str, Any]:
+    """One command's outcome in a diagnostics collection. ``status`` is ok | truncated | error | timeout |
+    failed | skipped; ``output`` is kept even for a partial result."""
+    return {
+        "command": command,
+        "status": status,
+        "output": output,
+        "bytes": len(output.encode("utf-8", errors="replace")),
+        "seconds": None if seconds is None else round(seconds, 1),
+        "message": message,
+    }
+
+
 @dataclass(slots=True)
 class RestIdentity:
     reachable: bool = False

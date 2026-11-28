@@ -40,6 +40,86 @@ Standalone Aruba APs
 
 The API never needs direct AP routing. The worker never publishes an inbound port. Compose segmentation is supplemented by host/upstream firewall policy.
 
+## Scheduler, change history, and off-host copies
+
+There is no separate scheduler service. Each worker loop iteration runs a short scheduler step before
+claiming a job: it enqueues due `backup` jobs (ordinary jobs on the existing queue) and pushes pending
+off-host copies. The step never raises and always closes its transaction, because `claim_job` opens its
+own. Several workers can tick at once: the AP rows are selected with `FOR UPDATE SKIP LOCKED` and a
+queued/running job or active deployment makes an AP ineligible.
+
+`services/backups.create_backup` is the single choke point for every backup. In a savepoint (a failure
+is logged and can never cost the backup) it records a digest of the normalized, secret-stripped
+configuration, compares it with the previous backup, attributes a change to a manager deployment or to
+an outside change, and marks the backup for off-host copy when a target is enabled.
+
+Off-host copies are produced and uploaded only by the worker, so the API container stays without
+outbound reach; probing and testing a target are worker jobs (`export_probe`, `export_test`) that the
+GUI polls.
+
+## Diagnostics
+
+`services/diagnostics.py` holds the pure parts: `health_findings` (a function of an AP's stored facts, no I/O),
+the allow-listed `COLLECTION_PROFILES`, the bundle container (gzip of JSON, with a decompression ceiling on read)
+and the masking rules. `services/diagnostic_bundles.py` stores a bundle encrypted (`purpose="diagnostic-bundle"`,
+bound to the bundle id, plus a digest of the packed bytes) and builds the per-AP overview.
+
+A collection is a `diagnostics` job whose payload is only a profile name; the worker picks the REST or SSH
+adapter exactly as a backup does and calls `adapter.collect(specs, total_limit, overall_timeout)`. The SSH
+collector deliberately does not reuse `_read_until_prompt`: that reader treats any line ending in `#` or `>` as
+the prompt and re-joins and re-scans its whole buffer per chunk, which cuts a `show tech-support` short, leaves
+the remainder to be mistaken for the next command's output, and is quadratic. The collector learns the exact
+prompt, looks only at the last unterminated line of a short rolling tail, enforces a size cap by dropping the
+excess while still draining the session, and bounds every command and the whole run by time. `clean_raw_output`
+removes only the command echo (the configuration normalizer also drops short lines ending in `#` or `>`, which
+is wrong for support output).
+
+## Sites, floor plans and the heat map
+
+`sites` → `buildings` → `floors` (cascading deletes). A floor holds the plan image (PNG/JPEG in the database,
+`deferred` so listings never load it), its dimensions and digest, `scale_px_per_m`, and a `layout` JSON document
+(`params`, `walls`, `aps`, `zones`, all in image-pixel coordinates). `PUT /floors/{id}/layout` replaces the whole
+document under a `revision` check, validates every coordinate against the image size, the wall materials against
+`services/floorplans.MATERIALS`, and that an inventory AP is placed on at most one floor.
+
+Plans are accepted as the raw request body (no multipart dependency is installed). The server reads only the
+image header to learn the dimensions; it never decodes pixels, and it trusts the sniffed type, not the declared
+`Content-Type`. `MaxBodySizeMiddleware` raises its limit to 10 MiB for that one route and only for requests that
+carry a session cookie. The browser decodes the image, same-origin, under the CSP (`img-src 'self' data:`, no
+`blob:`), which is why the editor draws the image, heat map and overlays on one canvas.
+
+The heat map is computed client-side by `static/rfmodel.js`, a pure module with no DOM or network access that is
+unit-tested by running it under node. The RF constants (band frequencies, material losses, defaults) live only in
+`services/floorplans.py` and reach the browser through `GET /api/v1/rf/model`.
+
+## Security and network-services views
+
+`services/netconfig.analyze` takes one decrypted backup, groups it with the same block grouper the diff uses, and
+returns recognised sections (auth servers, SSID security, access rules, SNMP, syslog, proxy) plus every unrecognised
+block. `GET /api/v1/aps/{id}/network-config` (administrator) decrypts the newest backup and returns only that masked
+analysis. Recognition is data-driven from documented syntax and is deliberately conservative about claims: derived
+labels are `None` when the wording is unfamiliar, and the response always carries a notice that absence is not proof.
+
+## Help and CLI guide
+
+`services/help_content.py` holds hand-written guides, troubleshooting entries, recipes, observed commands and
+configuration-syntax notes, plus entries generated from `data/ap325_aos10_show_commands.json` (the verbatim
+`show ?` list). `GET /api/v1/help` returns it all (cached; any signed-in user). Search runs in the browser
+(`static/helpsearch.js`, a pure module with no DOM or network access and no regular expression built from user input,
+tested under node against the real content), so a few hundred entries need no server round trip. The page
+(`static/help.js`) builds everything with DOM nodes and marks matches with `<mark>` elements, never HTML strings.
+Verification levels are enforced by tests, not convention.
+
+## Live readings
+
+`adapters/tables.py` holds pure parsers: `parse_dash_tables` (titled and untitled dash-underlined tables, columns cut at the
+dash runs because cells can be blank), `parse_summary_facts` (label/value pairs outside tables, with secret labels and
+secret table columns dropped) and `analyze_clients` (header-driven, raw output kept when nothing is recognised).
+`services/observations.py` keeps the newest reading per (access point, kind) in `ap_observations` (migration 0007).
+Discovery stores the summary facts there rather than in `device_data`, which every role can read; the `observe` job
+(`GET /api/v1/aps/{id}/observations`, `POST /api/v1/aps/{id}/observe`, administrators only) refreshes both readings through
+the same collector the support bundles use, so it inherits its prompt handling, size caps and time limits.
+
 ## Platform compatibility architecture
 
 ### Inputs

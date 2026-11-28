@@ -1,48 +1,26 @@
-ARUBA STANDALONE MANAGER v0.1.5.1-alpha.2 PACKAGING VALIDATION
+ARUBA STANDALONE MANAGER v0.1.5.2-alpha.1 PACKAGING VALIDATION
 
 SCOPE
-- Windows/Proxmox guided installer
-- Aruba Standalone Manager application v0.1.4.5 (web GUI freeze fix)
-- Install acceptance now requires the GUI page, not only /readyz
-- Carried forward: PostgreSQL first-boot and heartbeat repair, proxy/CA support,
-  verified prebuilt artifact path
+- Windows/Proxmox guided installer (behaviour unchanged from v0.1.5.1-alpha.2; version label and rebuilt binaries only)
+- Aruba Standalone Manager application v0.1.4.5 with scheduled backups and change history, off-host copies, Diagnostics,
+  Sites & Maps, Security / Network Services / Guests & Clients (read-only, with live readings) and a searchable Help & CLI guide
+- Database migrations 0004 to 0007 (applied automatically at start-up)
+- Carried forward: the web GUI freeze fix and the stricter install acceptance (/readyz + GUI page + /readyz), PostgreSQL first-boot
+  and heartbeat repair, proxy/CA support, verified prebuilt artifact path
 
 INCLUDED PREBUILTS
 - Windows AMD64 GUI executable (rebuilt, Go 1.27.3)
 - Windows ARM64 GUI executable (rebuilt, Go 1.27.3)
 - exact-source fingerprints for both
-- deterministic application source archive and SHA-256 sidecar
+- deterministic application source archive (144 files: the 143 listed plus the manifest) and SHA-256 sidecar
+
+IMPORTANT FOR THIS RELEASE
+- The installer archives only the files listed in app-source/SOURCE-MANIFEST.sha256. This package adds 48 files to that list
+  (four migrations, new backend modules, browser scripts, tests and sanitised fixtures); SHA256SUMS.txt covers every file in the
+  package, and Verify-Package.ps1 rejects any file it does not list.
+- compose.yaml now forwards DIAGNOSTIC_RETENTION_PER_AP, which the runbook names.
 
 NOT INCLUDED
 - Ubuntu cloud image
 - Docker image bundle
 - Authenticode signature
-
-AUTOMATED VALIDATION PERFORMED
-- see VALIDATION-RESULTS.txt for the complete list and its limits
-- embedded application manifest: passed
-- prebuilt application archive digest/content verification: passed
-- Windows PE architecture verification: passed
-- source fingerprints for both executables: passed
-- root package manifest (SHA256SUMS.txt) covers every packaged file
-
-LIVE-FAILURE REGRESSIONS
-- first request for the GUI froze the API while /readyz kept passing (fixed; regression
-  tests added; full-stack reproduction and fix confirmed)
-- external installer readiness requires /readyz, the GUI page, and /readyz again
-- guest first-boot readiness requires the same three checks before reporting success
-- carried forward: heartbeat-wrapped database startup, bounded migrations, database
-  diagnostics, instance-bound readiness, VM preservation after post-start failure
-
-NOT EXECUTED
-- live Proxmox upload/import/NoCloud boot from this package
-- Windows Defender/SmartScreen/EDR execution
-- Authenticode signing
-- live Aruba AP onboarding and canary deployment
-- PostgreSQL backup/restore drill on the target filesystem
-- container vulnerability scan against final registry artifacts
-
-RELEASE DECISION
-Treat this archive as a production-candidate alpha. A successful fresh staging
-deployment and the applicable items in ACCEPTANCE-CHECKLIST.md (including the new web GUI
-acceptance section) are required before production rollout.

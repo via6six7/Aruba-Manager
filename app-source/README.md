@@ -49,6 +49,13 @@ An AP-515, for example, is accepted without a code change when it runs a reviewe
 - Explicit trust approval and trust invalidation when identity changes.
 - Aruba Instant REST discovery with pinned-certificate validation and SSH fallback.
 - Inventory, encrypted configuration backups, durable PostgreSQL jobs, retries, and audit history.
+- Scheduled backups with per-AP pause, change attribution (baseline / unchanged / manager / external), a block-aware configuration diff with secrets masked, and backup health on the dashboard.
+- Diagnostics: per-AP health findings that quote their evidence, and on-demand support bundles (`show tech-support` and a health snapshot) collected from an allow-list of read-only commands, stored encrypted, viewed and downloaded with secrets masked (best effort) or raw (audited).
+- Sites & Maps: site → building → floor, uploaded floor plans with a scale, walls, RF zones and placed access points, and a predicted (not measured) heat map with a per-zone coverage report.
+- Read-only Security and Network Services views (auth servers, SSID authentication, access rules, SNMP, syslog, HTTP proxy) built from the latest backup with secrets masked and unrecognised blocks listed.
+- Live readings (show summary, show clients) on demand, with a Guests & Clients page (client table with filter and sort, guest networks) and live panels on Security and Network Services; secrets are dropped before storage and client data is administrator-only.
+- A searchable Help & CLI guide: how-tos, troubleshooting, CLI recipes and an index of every `show` command your AP-325 listed, each labelled by how well it is verified (seen on your AP, listed by your AP, expected, or about this application).
+- Encrypted off-host copies of every backup (SFTP with a pinned host key, or a mounted folder), with retry, visible failures, and a standalone recovery script.
 - Structured WLAN profiles, redacted previews, manager ownership, configuration compliance, canary deployment, bounded waves, mandatory pre-change backup, post-change verification, and rollback.
 
 ### New multi-generation platform layer
@@ -115,6 +122,7 @@ The release uses the following compatibility states:
 |---|---|---:|
 | `supported` | Cataloged Instant AOS-8 model and reviewed firmware range | eligible after operational checks |
 | `central_managed` | AOS 10 detected | blocked |
+| `externally_managed` | The AP reports "Managed Via" something other than Local (for example AirWave or Central) | blocked |
 | `instant_not_supported` | Exact model is detection-only for AOS 10 | blocked |
 | `uncataloged_read_only` | Model is not in the active catalog | blocked |
 | `model_unknown` | Model could not be parsed | blocked |
@@ -1019,7 +1027,7 @@ The source release is designed to validate:
 Python compilation
 JavaScript syntax
 Shell syntax
-Database migrations through 0003_v013_platform_catalog
+Database migrations through 0007_observations
 Automated unit/integration tests
 97-entry catalog consistency
 AP-515 compatibility and AP-725/AOS-10 boundary tests

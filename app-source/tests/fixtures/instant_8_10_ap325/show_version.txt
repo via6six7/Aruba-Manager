@@ -1,0 +1,13 @@
+
+Aruba Operating System Software.
+ArubaOS (MODEL: 325), Version 8.10.0.24
+Website: http://www.arubanetworks.com
+Copyright (c) 2002-2026, Hewlett Packard Enterprise Company.
+Compiled on 2026-xx-xx at xx:xx:xx UTC (build xxxxx)
+
+FIPS Mode :disabled
+
+AP uptime is 3 days 7 hours 21 minutes 14 seconds
+
+Reboot Time and Cause:
+Reboot Cause: User reboot

@@ -170,7 +170,33 @@ class PlatformCatalog:
             "models": [item.public_dict() for item in self.models()],
         }
 
-    def assess(self, model: str | None, firmware_version: str | None) -> PlatformAssessment:
+    @staticmethod
+    def _aos10_reason(model: str | None, definition: Any, identity: dict) -> str:
+        central = str(identity.get("aruba_central") or "").strip().lower()
+        if "not set up" not in central:
+            return (
+                "AOS 10 is Aruba Central managed; direct local configuration is blocked. "
+                "Use a future Central API connector instead of the Instant adapter."
+            )
+        instant = ""
+        if definition is not None and "instant8" in definition.management_modes:
+            instant = f" (the catalog lists {model} for Instant {definition.instant_min} through {definition.instant_max})"
+        return (
+            "This access point runs AOS 10 firmware and reports that it is not connected to Aruba Central. "
+            f"This manager manages Instant AOS-8 only, so local changes are blocked. Convert it to a supported "
+            f"Instant release{instant}, or onboard it in Aruba Central."
+        )
+
+    def assess(
+        self,
+        model: str | None,
+        firmware_version: str | None,
+        *,
+        managed_via: str | None = None,
+        identity: dict | None = None,
+    ) -> PlatformAssessment:
+        identity = identity if isinstance(identity, dict) else {}
+        managed_via = managed_via or identity.get("managed_via")
         normalized = normalize_model(model)
         definition = self.get(normalized)
         major = firmware_major(firmware_version)
@@ -199,10 +225,7 @@ class PlatformCatalog:
                 os_family="aos10",
                 management_mode="central",
                 compatibility_status="central_managed",
-                compatibility_reason=(
-                    "AOS 10 is Aruba Central managed; direct local configuration is blocked. "
-                    "Use a future Central API connector instead of the Instant adapter."
-                ),
+                compatibility_reason=self._aos10_reason(normalized, definition, identity),
                 write_eligible=False,
                 catalog_version=self.catalog_version,
                 capabilities=base_capabilities,
@@ -339,6 +362,27 @@ class PlatformCatalog:
                 management_mode="standalone",
                 compatibility_status="common_profile_not_validated",
                 compatibility_reason=f"The common WLAN transaction has not been validated for {normalized}.",
+                write_eligible=False,
+                catalog_version=self.catalog_version,
+                capabilities=base_capabilities,
+                definition=definition,
+            )
+
+        # An AP that reports it is managed by something other than itself (AirWave, Central, ...) has its
+        # configuration owned by that service: local changes would be overwritten or rejected. Only a
+        # reported value is acted on; an AP that does not report one is unaffected.
+        if managed_via and managed_via.strip().lower() != "local":
+            return PlatformAssessment(
+                model=normalized,
+                cataloged=True,
+                os_family="instant8",
+                management_mode="external",
+                compatibility_status="externally_managed",
+                compatibility_reason=(
+                    f"This access point reports \"Managed Via: {managed_via.strip()[:40]}\". Its configuration is "
+                    "controlled by that service, so changes made here would be overwritten or rejected. "
+                    "Only access points managed locally can be changed by this manager."
+                ),
                 write_eligible=False,
                 catalog_version=self.catalog_version,
                 capabilities=base_capabilities,
@@ -527,8 +571,27 @@ def get_platform_catalog() -> PlatformCatalog:
     )
 
 
-def assess_platform(model: str | None, firmware_version: str | None) -> PlatformAssessment:
-    return get_platform_catalog().assess(model, firmware_version)
+def identity_of(device_data: dict | None) -> dict:
+    """The identity facts an access point reported at discovery (empty if none)."""
+    identity = (device_data or {}).get("identity")
+    return identity if isinstance(identity, dict) else {}
+
+
+def managed_via_of(device_data: dict | None) -> str | None:
+    """The "Managed Via" value an access point reported at discovery, if any."""
+    identity = (device_data or {}).get("identity")
+    value = identity.get("managed_via") if isinstance(identity, dict) else None
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def assess_platform(
+    model: str | None,
+    firmware_version: str | None,
+    *,
+    managed_via: str | None = None,
+    identity: dict | None = None,
+) -> PlatformAssessment:
+    return get_platform_catalog().assess(model, firmware_version, managed_via=managed_via, identity=identity)
 
 
 def profile_compatibility(assessment: PlatformAssessment, desired: dict[str, Any]) -> ProfileCompatibility:

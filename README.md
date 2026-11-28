@@ -1,4 +1,21 @@
-# Aruba Standalone Manager Installer v0.1.5.1-alpha.2
+# Aruba Standalone Manager Installer v0.1.5.2-alpha.1
+
+## What is new in this package
+
+This package keeps everything in v0.1.5.1-alpha.2 (including the web GUI freeze fix and the stricter install acceptance) and
+adds, in the application (release 0.1.4.5; the number is pinned by the installer binaries and is unchanged):
+
+- scheduled backups with change history (baseline / unchanged / manager / external), a readable diff with secrets masked, and
+  encrypted off-host copies (SFTP with a pinned host key, or a mounted folder);
+- identity facts read from real AP output (model from `show version`, managed-via, cluster role, AP class, reboot cause);
+- **Diagnostics**: per-AP health findings and on-demand support bundles (`show tech-support`), stored encrypted;
+- **Sites & Maps**: floor plans, scale, walls, RF zones, and a *predicted* (not measured) heat map;
+- **Security**, **Network Services** and **Guests & Clients**: read-only views, with live readings from the AP;
+- a searchable **Help & CLI guide** that labels every entry by how well it is verified.
+
+Four database migrations (0004 to 0007) run automatically. See `app-source/RELEASE-NOTES.md` for what is and is not validated
+and `app-source/docs/UPGRADE.md` before upgrading an existing VM. The installer itself is unchanged apart from its version
+label and rebuilt binaries.
 
 ## Status
 

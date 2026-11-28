@@ -1,0 +1,42 @@
+
+Name                      :AP325-LAB-01
+System Location           :Lab
+Domain                    :US
+
+VC IP Address             :198.51.100.20
+VC IPv6 Address           :::
+
+AP1X                      :NONE
+
+VC VLAN                   :10
+VC Mask                   :255.255.255.0
+VC Gateway                :198.51.100.1
+VC DNS                    :198.51.100.10
+
+IP Mode                   :v4-only
+
+Cluster-Security DTLS     :disable
+Content Filtering         :disable
+
+Terminal Access           :enable
+Telnet Server             :disable
+
+Activate Disable          :disable
+
+Organization              :
+Disable ciphers           :
+
+Airwave Server            :
+Airwave Backup Server     :
+Airwave Prov Backup       :
+
+Number of VC transition   :0
+Airwave Shared Key        :
+Airwave Config Via        :DHCP
+
+Airwave                   :Not Set Up
+
+Aruba Central Server      :
+Aruba Central             :Not Set Up
+
+Managed Via               :Local

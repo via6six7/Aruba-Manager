@@ -114,3 +114,32 @@ def test_hash_pinned_overlay_can_add_future_model_without_code_change(tmp_path):
 
     with pytest.raises(PlatformCatalogError, match="SHA-256 mismatch"):
         load_platform_catalog(overlay_file=path, overlay_sha256="0" * 64)
+
+
+# The reviewed per-model Instant release range is what decides whether the manager will write to an AP.
+# These rows are the rules for the AP-315 / AP-325 / AP-535 trio, on both sides of each limit.
+@pytest.mark.parametrize(
+    ("model", "firmware", "status", "write_eligible"),
+    [
+        ("AP-315", "8.13.3.0", "supported", True),                 # AP-315 runs the newest reviewed train
+        ("AP-315", "8.13.4.0", "catalog_refresh_required", False),  # newer than reviewed: blocked until the catalog is reviewed
+        ("AP-315", "8.0.0.0", "firmware_below_minimum", False),
+        ("AP-325", "8.10.0.10", "supported", True),                # AP-325 stops at 8.10.0.x ...
+        ("AP-325", "8.11.0.0", "catalog_refresh_required", False),  # ... so anything newer is blocked,
+        ("AP-325", "8.13.3.0", "catalog_refresh_required", False),  # even though an AP-315 beside it may run 8.13.3.x
+        ("AP-535", "8.13.3.0", "supported", True),
+        ("AP-535", "8.4.0.0", "firmware_below_minimum", False),
+        ("AP-535", "10.4.0.0", "central_managed", False),          # AOS 10 is Central-managed: never written locally
+    ],
+)
+def test_per_model_release_ranges_for_the_315_325_535_trio(model, firmware, status, write_eligible):
+    assessment = load_platform_catalog().assess(model, firmware)
+    assert (assessment.compatibility_status, assessment.write_eligible) == (status, write_eligible)
+    assert assessment.compatibility_reason or status == "supported"
+
+
+def test_the_ap325_ceiling_is_lower_than_the_ap315_ceiling_in_the_packaged_catalog():
+    catalog = load_platform_catalog()
+    assert catalog.get("AP-325").instant_max == "8.10.0.x"
+    assert catalog.get("AP-315").instant_max == "8.13.3.x"
+    assert catalog.get("AP-535").instant_max == "8.13.3.x"

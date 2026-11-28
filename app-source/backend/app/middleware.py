@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -8,9 +10,22 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 class MaxBodySizeMiddleware:
     """Reject oversized fixed or streamed HTTP request bodies before app routing."""
 
-    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+    # A floor-plan image is far larger than any JSON body. Only that one route may exceed the normal limit,
+    # and only when the request carries a session cookie, so an anonymous caller cannot make the server buffer
+    # megabytes. The route itself still requires an administrator and a CSRF token.
+    LARGE_UPLOADS = ((re.compile(r"^/api/v1/floors/[A-Za-z0-9_-]{1,36}/plan$"), "PUT", 10 * 1024 * 1024),)
+
+    def __init__(self, app: ASGIApp, max_bytes: int, session_cookie_name: str = "asm_session") -> None:
         self.app = app
         self.max_bytes = max_bytes
+        self.session_cookie_name = session_cookie_name.encode("ascii")
+
+    def _limit_for(self, scope: Scope, headers: dict[bytes, bytes]) -> int:
+        for pattern, method, limit in self.LARGE_UPLOADS:
+            if scope.get("method") == method and pattern.match(scope.get("path", "")):
+                if self.session_cookie_name + b"=" in headers.get(b"cookie", b""):
+                    return max(limit, self.max_bytes)
+        return self.max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -18,10 +33,11 @@ class MaxBodySizeMiddleware:
             return
 
         headers = dict(scope.get("headers", []))
+        max_bytes = self._limit_for(scope, headers)
         content_length = headers.get(b"content-length")
         if content_length:
             try:
-                if int(content_length) > self.max_bytes:
+                if int(content_length) > max_bytes:
                     response = JSONResponse({"detail": "request body too large"}, status_code=413)
                     await response(scope, receive, send)
                     return
@@ -43,7 +59,7 @@ class MaxBodySizeMiddleware:
             if message["type"] != "http.request":
                 continue
             total += len(message.get("body", b""))
-            if total > self.max_bytes:
+            if total > max_bytes:
                 response = JSONResponse({"detail": "request body too large"}, status_code=413)
                 await response(scope, receive, send)
                 return

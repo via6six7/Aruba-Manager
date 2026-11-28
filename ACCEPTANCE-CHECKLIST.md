@@ -165,3 +165,20 @@
 - [ ] A deliberately frozen status file is rejected after 15 minutes.
 - [ ] The first full deployment reaches `/readyz` and presents the generated application credentials.
 - [ ] Record total elapsed time, VM CPU/RAM, Proxmox storage type, and WAN throughput for Beta sizing.
+
+## v0.1.5.2-alpha.1 feature acceptance (manual, on a real VM with a real AP)
+
+Run these after the install reaches `/readyz` and the GUI loads. Everything below was tested against fixtures, imitation CLI
+servers and a real PostgreSQL stack, but not against a real access point except where a real capture was used.
+
+- [ ] Add your AP (the conductor if it is a cluster), approve its fingerprint, and let discovery finish. The Access Points page shows model, firmware and serial.
+- [ ] Backups: take a manual backup, then turn on Automatic backups (1 hour) and confirm a scheduled backup appears; Compare two backups.
+- [ ] Diagnostics: open Details for the AP, collect a **quick snapshot**, then open it and View `show version`. Note which commands show `error` (refused); that tells us which names differ on your firmware.
+- [ ] Diagnostics (optional, slow): collect a **full support bundle** and record how long `show tech-support` takes and how large it is. Download masked, then read it for secrets before sharing.
+- [ ] Guests & Clients: press **Refresh from AP**. Record whether the client table appears or the raw answer is shown; if raw, send that text (client names/MACs removed) so the layout can be supported.
+- [ ] Security and Network Services: check the live panels against the AP's own `show summary` (RADIUS servers, syslog slots, NTP, terminal/Telnet access).
+- [ ] Security / Network Services configuration sections: compare with the AP's configuration. Anything missing should appear under "Other configuration blocks"; report the header spelling.
+- [ ] Sites & Maps: create a site, building and floor, upload a PNG plan, set the scale from a known distance, draw a few walls, place an AP, draw a coverage zone, Save, and reload. Compare the heat map with a few real signal readings and note the difference.
+- [ ] Help & CLI guide: search `tech support`, `clients`, `fingerprint`; open an entry and use Copy command.
+- [ ] Record anything that looked wrong, with the page, the AP model and firmware.
+

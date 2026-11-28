@@ -6,10 +6,10 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -29,11 +29,16 @@ from app.middleware import MaxBodySizeMiddleware, SecurityHeadersMiddleware
 from app.models import (
     AccessPoint,
     AuditEvent,
+    BackupPolicy,
     ConfigBackup,
     CredentialProfile,
     Deployment,
     DeploymentTarget,
+    Building,
+    DiagnosticBundle,
+    Floor,
     Job,
+    Site,
     ManagedSSIDAssignment,
     UserSession,
     WirelessProfile,
@@ -41,6 +46,14 @@ from app.models import (
 from app.schemas import (
     AccessPointCreate,
     AccessPointOut,
+    BackupEnabledUpdate,
+    BackupPolicyOut,
+    BackupPolicyUpdate,
+    BackupStatusRowOut,
+    BackupSummaryOut,
+    ExportProbeRequest,
+    ExportTargetOut,
+    ExportTargetUpdate,
     AuditEventOut,
     BackupOut,
     CredentialProfileCreate,
@@ -51,6 +64,20 @@ from app.schemas import (
     DeploymentOut,
     DeploymentPreviewOut,
     DeploymentPreviewRequest,
+    BuildingCreate,
+    BuildingUpdate,
+    DiagnosticBundleOut,
+    FloorCreate,
+    FloorOut,
+    FloorUpdate,
+    LayoutSave,
+    ScaleSet,
+    SiteCreate,
+    SiteTreeOut,
+    SiteUpdate,
+    DiagnosticCollectRequest,
+    DiagnosticExportRequest,
+    DiagnosticsOverviewOut,
     JobOut,
     LoginRequest,
     LoginResponse,
@@ -65,6 +92,24 @@ from app.schemas import (
     WirelessProfileUpdate,
 )
 from app.platforms import get_platform_catalog
+from app.services import exports as export_service
+from app.services.backup_history import backup_status_rows, backup_summary, get_policy
+from app.services.config_text import diff_configs
+from app.services import floorplans as fp
+from app.services.netconfig import analyze as analyze_netconfig
+from app.services.help_content import build_help
+from app.services.observations import load_observations
+from app.services.diagnostic_bundles import (
+    active_collection as diag_active_collection,
+    bundle_summary as diag_bundle_summary,
+    load_document as diag_load_document,
+    overview as diag_overview,
+)
+from app.services.diagnostics import (
+    profile_catalog as diag_profile_catalog,
+    redact_diagnostic_text as diag_redact,
+    render_bundle as diag_render,
+)
 from app.security import (
     hash_password,
     token_hash,
@@ -119,7 +164,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)
-app.add_middleware(MaxBodySizeMiddleware, max_bytes=settings.request_max_bytes)
+app.add_middleware(MaxBodySizeMiddleware, max_bytes=settings.request_max_bytes, session_cookie_name=settings.session_cookie_name)
 app.add_middleware(SecurityHeadersMiddleware, production=settings.app_env == "production")
 
 
@@ -324,6 +369,7 @@ def dashboard(_: AuthContext = Depends(require_ready_user), db: Session = Depend
         assignments_drifted=assignments_drifted,
         access_points_write_eligible=sum(bool(ap.write_eligible) for ap in aps),
         access_points_read_only=sum(not bool(ap.write_eligible) for ap in aps),
+        backup_health=BackupSummaryOut(**backup_summary(db)),
     )
 
 
@@ -889,6 +935,14 @@ def list_jobs(
     return list(db.scalars(select(Job).order_by(Job.created_at.desc()).limit(limit)))
 
 
+@app.get("/api/v1/jobs/{job_id}", response_model=JobOut)
+def read_job(job_id: str, _: AuthContext = Depends(require_ready_user), db: Session = Depends(get_db)):
+    job = db.get(Job, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="job not found")
+    return job
+
+
 @app.get("/api/v1/backups", response_model=list[BackupOut])
 def list_backups(
     ap_id: str | None = None,
@@ -900,6 +954,262 @@ def list_backups(
     if ap_id:
         stmt = stmt.where(ConfigBackup.access_point_id == ap_id)
     return list(db.scalars(stmt.order_by(ConfigBackup.created_at.desc()).limit(limit)))
+
+
+# ---------------------------------------------------------------------------
+# Scheduled backups, change history, and encrypted off-host copies
+# ---------------------------------------------------------------------------
+
+_DIFF_NOTICE = (
+    "Secret values (passphrases, keys, community strings, password hashes) are masked and are not compared, "
+    "so a change to only a secret does not appear here."
+)
+
+
+def _policy_out(db: Session, policy: BackupPolicy) -> BackupPolicyOut:
+    pending = int(db.scalar(select(func.count(ConfigBackup.id)).where(ConfigBackup.export_status == "pending")) or 0)
+    failed = int(db.scalar(select(func.count(ConfigBackup.id)).where(ConfigBackup.export_status == "failed")) or 0)
+    return BackupPolicyOut(
+        schedule_enabled=bool(policy.schedule_enabled),
+        interval_hours=policy.interval_hours,
+        scheduler_last_tick_at=policy.scheduler_last_tick_at,
+        retention_per_ap=settings.backup_retention_per_ap,
+        export=ExportTargetOut(
+            enabled=bool(policy.export_enabled),
+            kind=policy.export_kind,
+            settings=dict(policy.export_settings or {}),
+            has_secret=bool(policy.export_secret_encrypted),
+            last_success_at=policy.export_last_success_at,
+            last_error=policy.export_last_error,
+            pending=pending,
+            failed=failed,
+        ),
+    )
+
+
+def _mark_latest_backups_pending(db: Session) -> None:
+    """When a target is (re)enabled, copy each AP's most recent backup there so a copy exists immediately."""
+    for ap_id in db.scalars(select(AccessPoint.id)):
+        latest = db.scalar(
+            select(ConfigBackup)
+            .where(ConfigBackup.access_point_id == ap_id)
+            .order_by(ConfigBackup.created_at.desc())
+            .limit(1)
+        )
+        if latest is not None:
+            latest.export_status, latest.export_attempts = "pending", 0
+            latest.export_next_attempt_at, latest.export_error = None, None
+
+
+def _clear_export_marks(db: Session) -> None:
+    db.execute(
+        update(ConfigBackup)
+        .where(ConfigBackup.export_status.in_(("pending", "failed")))
+        .values(export_status=None, export_error=None, export_next_attempt_at=None)
+    )
+
+
+@app.get("/api/v1/backup-policy", response_model=BackupPolicyOut)
+def read_backup_policy(_: AuthContext = Depends(require_ready_user), db: Session = Depends(get_db)):
+    policy = get_policy(db)
+    out = _policy_out(db, policy)
+    db.commit()
+    return out
+
+
+@app.put("/api/v1/backup-policy", response_model=BackupPolicyOut)
+def update_backup_policy(
+    payload: BackupPolicyUpdate,
+    auth: AuthContext = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    policy = get_policy(db)
+    before = {"schedule_enabled": bool(policy.schedule_enabled), "interval_hours": policy.interval_hours}
+    policy.schedule_enabled, policy.interval_hours, policy.updated_by = payload.schedule_enabled, payload.interval_hours, auth.user.id
+    record_event(
+        db,
+        action="backup.policy.updated",
+        actor_user_id=auth.user.id,
+        object_type="backup_policy",
+        object_id="default",
+        details={"before": before, "after": {"schedule_enabled": payload.schedule_enabled, "interval_hours": payload.interval_hours}},
+    )
+    db.commit()
+    return _policy_out(db, policy)
+
+
+@app.put("/api/v1/backup-policy/export", response_model=BackupPolicyOut)
+def update_export_target(
+    payload: ExportTargetUpdate,
+    auth: AuthContext = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    policy = get_policy(db)
+    try:
+        settings_value = export_service.validate_export_settings(payload.kind, payload.settings)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    secret_encrypted = None
+    if payload.kind == "sftp":
+        auth_kind = settings_value["auth"]
+        if payload.secret:
+            try:
+                secret_encrypted = export_service.encrypt_target_secret(
+                    export_service.validate_export_secret(auth_kind, payload.secret)
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        elif policy.export_kind == "sftp" and (policy.export_settings or {}).get("auth") == auth_kind and policy.export_secret_encrypted:
+            secret_encrypted = policy.export_secret_encrypted  # keep the stored secret
+        else:
+            raise HTTPException(status_code=422, detail="a password or private key is required")
+    changed = (
+        payload.kind != policy.export_kind
+        or settings_value != (policy.export_settings or {})
+        or bool(payload.secret)
+        or (payload.enabled and not policy.export_enabled)
+    )
+    policy.export_kind, policy.export_settings = payload.kind, settings_value
+    policy.export_secret_encrypted, policy.export_enabled, policy.updated_by = secret_encrypted, payload.enabled, auth.user.id
+    if changed:
+        policy.export_last_error = None
+    if not payload.enabled:
+        _clear_export_marks(db)
+    elif changed:
+        _mark_latest_backups_pending(db)
+    record_event(
+        db,
+        action="backup.export_target.updated",
+        actor_user_id=auth.user.id,
+        object_type="backup_policy",
+        object_id="default",
+        details={
+            "kind": payload.kind,
+            "enabled": payload.enabled,
+            "destination": settings_value.get("host") or settings_value.get("path"),
+            "secret_replaced": bool(payload.secret),
+        },
+    )
+    db.commit()
+    return _policy_out(db, policy)
+
+
+@app.delete("/api/v1/backup-policy/export", status_code=204)
+def clear_export_target(auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    policy = get_policy(db)
+    policy.export_enabled, policy.export_kind, policy.export_settings = False, None, {}
+    policy.export_secret_encrypted, policy.export_last_error, policy.updated_by = None, None, auth.user.id
+    _clear_export_marks(db)
+    record_event(db, action="backup.export_target.cleared", actor_user_id=auth.user.id, object_type="backup_policy", object_id="default")
+    db.commit()
+    return Response(status_code=204)
+
+
+@app.post("/api/v1/backup-policy/export/probe", response_model=JobOut, status_code=202)
+def probe_export_target(
+    payload: ExportProbeRequest,
+    auth: AuthContext = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    try:
+        host = export_service.validate_host(payload.host)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    job = enqueue_job(
+        db, job_type="export_probe", access_point_id=None, requested_by=auth.user.id,
+        payload={"host": host, "port": payload.port},
+    )
+    record_event(
+        db, action="backup.export_target.probe_queued", actor_user_id=auth.user.id,
+        object_type="backup_policy", object_id="default", details={"host": host, "port": payload.port},
+    )
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+@app.post("/api/v1/backup-policy/export/test", response_model=JobOut, status_code=202)
+def test_export_target(auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    policy = get_policy(db)
+    if not policy.export_kind:
+        raise HTTPException(status_code=409, detail="save an off-host target before testing it")
+    job = enqueue_job(db, job_type="export_test", access_point_id=None, requested_by=auth.user.id, payload={})
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+@app.get("/api/v1/backup-status", response_model=list[BackupStatusRowOut])
+def read_backup_status(_: AuthContext = Depends(require_ready_user), db: Session = Depends(get_db)):
+    rows = backup_status_rows(db)
+    db.commit()
+    return rows
+
+
+@app.put("/api/v1/aps/{ap_id}/backup-enabled", response_model=AccessPointOut)
+def set_ap_backup_enabled(
+    ap_id: str,
+    payload: BackupEnabledUpdate,
+    auth: AuthContext = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    ap = db.get(AccessPoint, ap_id)
+    if not ap:
+        raise HTTPException(status_code=404, detail="access point not found")
+    ap.backup_enabled = payload.enabled
+    record_event(
+        db, action="ap.backup_schedule.updated", actor_user_id=auth.user.id,
+        object_type="access_point", object_id=ap.id, details={"enabled": payload.enabled},
+    )
+    db.commit()
+    db.refresh(ap)
+    return ap
+
+
+@app.get("/api/v1/backups/{backup_id}/diff")
+def read_backup_diff(
+    backup_id: str,
+    against: str = Query(default="previous", max_length=36),
+    _: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    backup = db.get(ConfigBackup, backup_id)
+    if not backup:
+        raise HTTPException(status_code=404, detail="backup not found")
+    if against == "previous":
+        base = db.scalar(
+            select(ConfigBackup)
+            .where(
+                ConfigBackup.access_point_id == backup.access_point_id,
+                ConfigBackup.id != backup.id,
+                ConfigBackup.created_at <= backup.created_at,
+            )
+            .order_by(ConfigBackup.created_at.desc())
+            .limit(1)
+        )
+        if base is None:
+            raise HTTPException(status_code=404, detail="this is the first backup of the access point; there is nothing earlier to compare with")
+    else:
+        base = db.get(ConfigBackup, against)
+        if base is None or base.access_point_id != backup.access_point_id:
+            raise HTTPException(status_code=404, detail="the comparison backup was not found for this access point")
+    try:
+        result = diff_configs(decrypt_backup(base), decrypt_backup(backup))
+    except Exception as exc:
+        raise HTTPException(status_code=409, detail="a backup could not be decrypted or failed its integrity check") from exc
+    ap = db.get(AccessPoint, backup.access_point_id)
+
+    def brief(item: ConfigBackup) -> dict:
+        return {"id": item.id, "created_at": item.created_at, "reason": item.reason, "change_source": item.change_source}
+
+    return {
+        "access_point": {"id": ap.id, "name": ap.name, "address": ap.address},
+        "from_backup": brief(base),
+        "to_backup": brief(backup),
+        "change_source": backup.change_source,
+        "diff": result.as_dict(),
+        "notice": _DIFF_NOTICE,
+    }
 
 
 @app.post("/api/v1/backups/{backup_id}/export")
@@ -932,6 +1242,550 @@ def export_backup(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# Diagnostics: health findings and support bundles
+# ---------------------------------------------------------------------------
+
+_VIEW_MAX_LINES = 3000
+
+
+def _load_bundle_or_404(db: Session, bundle_id: str) -> DiagnosticBundle:
+    bundle = db.get(DiagnosticBundle, bundle_id)
+    if not bundle:
+        raise HTTPException(status_code=404, detail="diagnostic bundle not found")
+    return bundle
+
+
+def _open_bundle(bundle: DiagnosticBundle) -> dict:
+    try:
+        return diag_load_document(bundle)
+    except Exception:
+        # Wrong master key, corruption, or tampering: say so without leaking internals.
+        raise HTTPException(status_code=500, detail="the stored bundle could not be decrypted or failed its integrity check")
+
+
+@app.get("/api/v1/diagnostics", response_model=DiagnosticsOverviewOut)
+def read_diagnostics(_: AuthContext = Depends(require_ready_user), db: Session = Depends(get_db)):
+    rows = diag_overview(db)
+    counts = {"critical": 0, "warning": 0, "info": 0, "ok": 0}
+    for row in rows:
+        counts[row["worst"]] += 1
+    db.commit()  # end the read transaction
+    return DiagnosticsOverviewOut(
+        generated_at=datetime.now(timezone.utc),
+        retention_per_ap=settings.diagnostic_retention_per_ap,
+        counts=counts,
+        profiles=diag_profile_catalog(),
+        access_points=rows,
+    )
+
+
+@app.post("/api/v1/aps/{ap_id}/diagnostics", response_model=JobOut, status_code=202)
+def collect_diagnostics(
+    ap_id: str,
+    body: DiagnosticCollectRequest,
+    auth: AuthContext = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    ap = db.get(AccessPoint, ap_id)
+    if not ap:
+        raise HTTPException(status_code=404, detail="access point not found")
+    if ap.tls_trusted_at is None and ap.ssh_trusted_at is None:
+        raise HTTPException(status_code=409, detail="trust this access point's identity before collecting diagnostics")
+    if diag_active_collection(db, ap.id):
+        raise HTTPException(status_code=409, detail="a diagnostics collection for this access point is already queued or running")
+    job = enqueue_job(
+        db,
+        job_type="diagnostics",
+        access_point_id=ap.id,
+        requested_by=auth.user.id,
+        payload={"profile": body.profile},
+    )
+    record_event(
+        db,
+        action="ap.diagnostics.queued",
+        actor_user_id=auth.user.id,
+        object_type="access_point",
+        object_id=ap.id,
+        details={"profile": body.profile},
+    )
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+@app.get("/api/v1/diagnostics/bundles", response_model=list[DiagnosticBundleOut])
+def list_diagnostic_bundles(
+    ap_id: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    _: AuthContext = Depends(require_ready_user),
+    db: Session = Depends(get_db),
+):
+    stmt = select(DiagnosticBundle)
+    if ap_id:
+        stmt = stmt.where(DiagnosticBundle.access_point_id == ap_id)
+    return [diag_bundle_summary(item) for item in db.scalars(stmt.order_by(DiagnosticBundle.created_at.desc()).limit(limit))]
+
+
+@app.get("/api/v1/diagnostics/bundles/{bundle_id}", response_model=DiagnosticBundleOut)
+def read_diagnostic_bundle(bundle_id: str, _: AuthContext = Depends(require_ready_user), db: Session = Depends(get_db)):
+    return diag_bundle_summary(_load_bundle_or_404(db, bundle_id))
+
+
+@app.get("/api/v1/diagnostics/bundles/{bundle_id}/view")
+def view_diagnostic_output(
+    bundle_id: str,
+    command: str = Query(max_length=128),
+    _: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """One command's output for on-screen reading: secrets masked (best effort), first lines only."""
+    bundle = _load_bundle_or_404(db, bundle_id)
+    document = _open_bundle(bundle)
+    section = next((item for item in document["sections"] if item["command"] == command), None)
+    if section is None:
+        raise HTTPException(status_code=404, detail="that command is not part of this bundle")
+    masked, changed = diag_redact(section.get("output") or "")
+    lines = masked.split("\n") if masked else []
+    return {
+        "command": section["command"],
+        "status": section["status"],
+        "message": section.get("message"),
+        "lines_total": len(lines),
+        "lines_shown": min(len(lines), _VIEW_MAX_LINES),
+        "truncated_view": len(lines) > _VIEW_MAX_LINES,
+        "masked_lines": changed,
+        "text": "\n".join(lines[:_VIEW_MAX_LINES]),
+        "notice": "Masking is best effort and cannot be proven complete. MAC addresses, serial numbers, IP addresses and SSID names are not masked.",
+    }
+
+
+@app.post("/api/v1/diagnostics/bundles/{bundle_id}/export")
+def export_diagnostic_bundle(
+    bundle_id: str,
+    body: DiagnosticExportRequest,
+    auth: AuthContext = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    bundle = _load_bundle_or_404(db, bundle_id)
+    document = _open_bundle(bundle)
+    text_out = diag_render(document, masked=body.mode == "masked")
+    ap = db.get(AccessPoint, bundle.access_point_id)
+    name = _safe_filename((ap.name if ap else None) or (ap.address if ap else bundle.access_point_id))
+    record_event(
+        db,
+        action="diagnostics.exported",
+        actor_user_id=auth.user.id,
+        object_type="diagnostic_bundle",
+        object_id=bundle.id,
+        details={"access_point_id": bundle.access_point_id, "mode": body.mode, "profile": bundle.profile},
+    )
+    db.commit()
+    suffix = "" if body.mode == "masked" else "-RAW"
+    return PlainTextResponse(
+        text_out,
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{name}-diagnostics-{bundle.profile}-{bundle.created_at:%Y%m%dT%H%M%SZ}{suffix}.txt"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@app.delete("/api/v1/diagnostics/bundles/{bundle_id}", status_code=204)
+def delete_diagnostic_bundle(
+    bundle_id: str,
+    auth: AuthContext = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    bundle = _load_bundle_or_404(db, bundle_id)
+    record_event(
+        db,
+        action="diagnostics.deleted",
+        actor_user_id=auth.user.id,
+        object_type="diagnostic_bundle",
+        object_id=bundle.id,
+        details={"access_point_id": bundle.access_point_id, "profile": bundle.profile},
+    )
+    db.delete(bundle)
+    db.commit()
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------------------
+# Sites, floor plans and RF planning
+# ---------------------------------------------------------------------------
+
+
+def _layout_counts(floor: Floor) -> tuple[int, int, int]:
+    layout = floor.layout if isinstance(floor.layout, dict) else {}
+    return len(layout.get("walls", [])), len(layout.get("aps", [])), len(layout.get("zones", []))
+
+
+def _floor_summary(floor: Floor) -> dict:
+    walls, aps, zones = _layout_counts(floor)
+    return {
+        "id": floor.id, "name": floor.name, "level": floor.level, "has_plan": floor.plan_width is not None,
+        "scale_set": floor.scale_px_per_m is not None, "walls": walls, "aps": aps, "zones": zones, "revision": floor.revision,
+    }
+
+
+def _site_tree(site: Site) -> dict:
+    return {
+        "id": site.id, "name": site.name, "address": site.address, "notes": site.notes,
+        "buildings": [
+            {"id": b.id, "name": b.name, "notes": b.notes, "floors": [_floor_summary(f) for f in b.floors]}
+            for b in site.buildings
+        ],
+    }
+
+
+def _floor_out(floor: Floor) -> dict:
+    building = floor.building
+    return {
+        "id": floor.id, "building_id": building.id, "building_name": building.name, "site_id": building.site.id,
+        "site_name": building.site.name, "name": floor.name, "level": floor.level, "notes": floor.notes,
+        "has_plan": floor.plan_width is not None, "plan_mime": floor.plan_mime, "plan_width": floor.plan_width,
+        "plan_height": floor.plan_height, "plan_size": floor.plan_size, "plan_sha256": floor.plan_sha256,
+        "plan_updated_at": floor.plan_updated_at, "scale_px_per_m": floor.scale_px_per_m, "layout": floor.layout,
+        "revision": floor.revision, "updated_at": floor.updated_at,
+    }
+
+
+def _get_floor(db: Session, floor_id: str) -> Floor:
+    floor = db.get(Floor, floor_id)
+    if not floor:
+        raise HTTPException(status_code=404, detail="floor not found")
+    return floor
+
+
+@app.get("/api/v1/rf/model")
+def read_rf_model(_: AuthContext = Depends(require_ready_user)):
+    return fp.rf_model()
+
+
+@app.get("/api/v1/sites", response_model=list[SiteTreeOut])
+def list_sites(_: AuthContext = Depends(require_ready_user), db: Session = Depends(get_db)):
+    sites = db.scalars(
+        select(Site).options(selectinload(Site.buildings).selectinload(Building.floors)).order_by(Site.name)
+    ).all()
+    return [_site_tree(site) for site in sites]
+
+
+@app.post("/api/v1/sites", response_model=SiteTreeOut, status_code=201)
+def create_site(body: SiteCreate, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    site = Site(name=body.name, address=body.address, notes=body.notes)
+    db.add(site)
+    db.flush()
+    record_event(db, action="site.created", actor_user_id=auth.user.id, object_type="site", object_id=site.id, details={"name": site.name})
+    db.commit()
+    db.refresh(site)
+    return _site_tree(site)
+
+
+@app.patch("/api/v1/sites/{site_id}", response_model=SiteTreeOut)
+def update_site(site_id: str, body: SiteUpdate, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    site = db.get(Site, site_id)
+    if not site:
+        raise HTTPException(status_code=404, detail="site not found")
+    changes = body.model_dump(exclude_unset=True)
+    for key, value in changes.items():
+        setattr(site, key, value)
+    record_event(db, action="site.updated", actor_user_id=auth.user.id, object_type="site", object_id=site.id, details={"fields": sorted(changes)})
+    db.commit()
+    db.refresh(site)
+    return _site_tree(site)
+
+
+@app.delete("/api/v1/sites/{site_id}", status_code=204)
+def delete_site(site_id: str, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    site = db.get(Site, site_id)
+    if not site:
+        raise HTTPException(status_code=404, detail="site not found")
+    floors = sum(len(b.floors) for b in site.buildings)
+    record_event(db, action="site.deleted", actor_user_id=auth.user.id, object_type="site", object_id=site.id,
+                 details={"name": site.name, "buildings": len(site.buildings), "floors": floors})
+    db.delete(site)
+    db.commit()
+    return Response(status_code=204)
+
+
+@app.post("/api/v1/sites/{site_id}/buildings", response_model=SiteTreeOut, status_code=201)
+def create_building(site_id: str, body: BuildingCreate, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    site = db.get(Site, site_id)
+    if not site:
+        raise HTTPException(status_code=404, detail="site not found")
+    building = Building(site_id=site.id, name=body.name, notes=body.notes)
+    db.add(building)
+    db.flush()
+    record_event(db, action="building.created", actor_user_id=auth.user.id, object_type="building", object_id=building.id,
+                 details={"name": building.name, "site_id": site.id})
+    db.commit()
+    db.refresh(site)
+    return _site_tree(site)
+
+
+@app.patch("/api/v1/buildings/{building_id}", response_model=SiteTreeOut)
+def update_building(building_id: str, body: BuildingUpdate, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    building = db.get(Building, building_id)
+    if not building:
+        raise HTTPException(status_code=404, detail="building not found")
+    changes = body.model_dump(exclude_unset=True, exclude={"address"})
+    for key, value in changes.items():
+        setattr(building, key, value)
+    record_event(db, action="building.updated", actor_user_id=auth.user.id, object_type="building", object_id=building.id, details={"fields": sorted(changes)})
+    db.commit()
+    site = db.get(Site, building.site_id)
+    db.refresh(site)
+    return _site_tree(site)
+
+
+@app.delete("/api/v1/buildings/{building_id}", status_code=204)
+def delete_building(building_id: str, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    building = db.get(Building, building_id)
+    if not building:
+        raise HTTPException(status_code=404, detail="building not found")
+    record_event(db, action="building.deleted", actor_user_id=auth.user.id, object_type="building", object_id=building.id,
+                 details={"name": building.name, "floors": len(building.floors)})
+    db.delete(building)
+    db.commit()
+    return Response(status_code=204)
+
+
+@app.post("/api/v1/buildings/{building_id}/floors", response_model=FloorOut, status_code=201)
+def create_floor(building_id: str, body: FloorCreate, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    building = db.get(Building, building_id)
+    if not building:
+        raise HTTPException(status_code=404, detail="building not found")
+    floor = Floor(building_id=building.id, name=body.name, level=body.level, notes=body.notes)
+    db.add(floor)
+    db.flush()
+    record_event(db, action="floor.created", actor_user_id=auth.user.id, object_type="floor", object_id=floor.id,
+                 details={"name": floor.name, "building_id": building.id})
+    db.commit()
+    db.refresh(floor)
+    return _floor_out(floor)
+
+
+@app.get("/api/v1/floors/{floor_id}", response_model=FloorOut)
+def read_floor(floor_id: str, _: AuthContext = Depends(require_ready_user), db: Session = Depends(get_db)):
+    return _floor_out(_get_floor(db, floor_id))
+
+
+@app.patch("/api/v1/floors/{floor_id}", response_model=FloorOut)
+def update_floor(floor_id: str, body: FloorUpdate, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    floor = _get_floor(db, floor_id)
+    changes = body.model_dump(exclude_unset=True)
+    for key, value in changes.items():
+        setattr(floor, key, value)
+    record_event(db, action="floor.updated", actor_user_id=auth.user.id, object_type="floor", object_id=floor.id, details={"fields": sorted(changes)})
+    db.commit()
+    db.refresh(floor)
+    return _floor_out(floor)
+
+
+@app.delete("/api/v1/floors/{floor_id}", status_code=204)
+def delete_floor(floor_id: str, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    floor = _get_floor(db, floor_id)
+    walls, aps, zones = _layout_counts(floor)
+    record_event(db, action="floor.deleted", actor_user_id=auth.user.id, object_type="floor", object_id=floor.id,
+                 details={"name": floor.name, "walls": walls, "aps": aps, "zones": zones})
+    db.delete(floor)
+    db.commit()
+    return Response(status_code=204)
+
+
+@app.get("/api/v1/floors/{floor_id}/plan")
+def read_floor_plan(floor_id: str, _: AuthContext = Depends(require_ready_user), db: Session = Depends(get_db)):
+    floor = _get_floor(db, floor_id)
+    data = floor.plan_image
+    if not data:
+        raise HTTPException(status_code=404, detail="this floor has no plan image")
+    return Response(
+        bytes(data),
+        media_type=floor.plan_mime,
+        headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": "inline", "Cache-Control": "private, no-store"},
+    )
+
+
+@app.put("/api/v1/floors/{floor_id}/plan", response_model=FloorOut)
+def upload_floor_plan(
+    floor_id: str,
+    data: bytes = Body(..., media_type="image/png"),
+    confirm_reset: bool = False,
+    auth: AuthContext = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    """Upload a PNG or JPEG plan as the raw request body (Content-Type image/png or image/jpeg)."""
+    floor = _get_floor(db, floor_id)
+    if len(data) > fp.MAX_PLAN_BYTES:
+        raise HTTPException(status_code=413, detail=f"the plan is larger than {fp.MAX_PLAN_BYTES // (1024 * 1024)} MiB")
+    try:
+        mime, width, height = fp.sniff_image(data)
+    except fp.PlanImageError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    walls, aps, zones = _layout_counts(floor)
+    drawn = bool(walls or aps or zones or floor.scale_px_per_m is not None)
+    reset = False
+    if floor.plan_width is not None and (floor.plan_width, floor.plan_height) != (width, height) and drawn:
+        if not confirm_reset:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"the new image is {width} x {height} px but the current plan is {floor.plan_width} x {floor.plan_height} px; "
+                    "the scale, walls, APs and zones drawn on the old plan would no longer line up. "
+                    "Upload again with confirm_reset=true to discard them."
+                ),
+            )
+        reset = True
+    floor.plan_image, floor.plan_mime, floor.plan_width, floor.plan_height = data, mime, width, height
+    floor.plan_size, floor.plan_sha256, floor.plan_updated_at = len(data), fp.plan_digest(data), datetime.now(timezone.utc)
+    if reset:
+        floor.layout = {"params": dict((floor.layout or {}).get("params") or {"exponent": fp.DEFAULT_EXPONENT}), "walls": [], "aps": [], "zones": []}
+        floor.scale_px_per_m = None
+    floor.revision += 1
+    record_event(db, action="floor.plan.uploaded", actor_user_id=auth.user.id, object_type="floor", object_id=floor.id,
+                 details={"mime": mime, "width": width, "height": height, "bytes": len(data), "sha256": floor.plan_sha256, "layout_reset": reset})
+    db.commit()
+    db.refresh(floor)
+    return _floor_out(floor)
+
+
+@app.delete("/api/v1/floors/{floor_id}/plan", status_code=204)
+def delete_floor_plan(floor_id: str, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    """Remove the image. The scale and layout only make sense on that image, so they are cleared too."""
+    floor = _get_floor(db, floor_id)
+    walls, aps, zones = _layout_counts(floor)
+    floor.plan_image = floor.plan_mime = floor.plan_sha256 = floor.plan_updated_at = None
+    floor.plan_width = floor.plan_height = floor.plan_size = floor.scale_px_per_m = None
+    floor.layout = {"params": dict((floor.layout or {}).get("params") or {"exponent": fp.DEFAULT_EXPONENT}), "walls": [], "aps": [], "zones": []}
+    floor.revision += 1
+    record_event(db, action="floor.plan.deleted", actor_user_id=auth.user.id, object_type="floor", object_id=floor.id,
+                 details={"walls": walls, "aps": aps, "zones": zones})
+    db.commit()
+    return Response(status_code=204)
+
+
+@app.put("/api/v1/floors/{floor_id}/scale", response_model=FloorOut)
+def set_floor_scale(floor_id: str, body: ScaleSet, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    floor = _get_floor(db, floor_id)
+    if floor.plan_width is None:
+        raise HTTPException(status_code=409, detail="upload a plan before setting its scale")
+    for value, limit in ((body.x1, floor.plan_width), (body.x2, floor.plan_width), (body.y1, floor.plan_height), (body.y2, floor.plan_height)):
+        if value > limit:
+            raise HTTPException(status_code=422, detail="the scale points must lie on the plan")
+    try:
+        floor.scale_px_per_m = fp.scale_from_points(body.x1, body.y1, body.x2, body.y2, body.meters)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    floor.revision += 1
+    record_event(db, action="floor.scale.set", actor_user_id=auth.user.id, object_type="floor", object_id=floor.id,
+                 details={"px_per_m": round(floor.scale_px_per_m, 4), "meters": body.meters})
+    db.commit()
+    db.refresh(floor)
+    return _floor_out(floor)
+
+
+@app.put("/api/v1/floors/{floor_id}/layout", response_model=FloorOut)
+def save_floor_layout(floor_id: str, body: LayoutSave, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    floor = _get_floor(db, floor_id)
+    if floor.plan_width is None:
+        raise HTTPException(status_code=409, detail="upload a plan before drawing on it")
+    if body.revision != floor.revision:
+        raise HTTPException(status_code=409, detail="this floor was changed by someone else since you opened it; reload to see their changes")
+    width, height = floor.plan_width, floor.plan_height
+    for collection, ids in (("walls", [w.id for w in body.walls]), ("aps", [a.id for a in body.aps]), ("zones", [z.id for z in body.zones])):
+        if len(ids) != len(set(ids)):
+            raise HTTPException(status_code=422, detail=f"duplicate ids in {collection}")
+    outside = any(
+        w.x1 > width or w.x2 > width or w.y1 > height or w.y2 > height for w in body.walls
+    ) or any(a.x > width or a.y > height for a in body.aps) or any(
+        x > width or y > height for z in body.zones for x, y in z.points
+    )
+    if outside:
+        raise HTTPException(status_code=422, detail="something is drawn outside the plan image")
+    inventory = [a.access_point_id for a in body.aps if a.access_point_id]
+    if len(inventory) != len(set(inventory)):
+        raise HTTPException(status_code=422, detail="the same access point is placed twice on this floor")
+    if inventory:
+        known = set(db.scalars(select(AccessPoint.id).where(AccessPoint.id.in_(inventory))))
+        missing = [item for item in inventory if item not in known]
+        if missing:
+            raise HTTPException(status_code=422, detail="a placed access point is not in the inventory")
+        for other_id, other_name, other_layout in db.execute(
+            select(Floor.id, Floor.name, Floor.layout).where(Floor.id != floor.id)
+        ):
+            placed = {a.get("access_point_id") for a in (other_layout or {}).get("aps", [])}
+            clash = placed.intersection(inventory)
+            if clash:
+                raise HTTPException(status_code=409, detail=f"that access point is already placed on floor '{other_name}'")
+    floor.layout = body.model_dump(exclude={"revision"}, mode="json")
+    floor.revision += 1
+    record_event(db, action="floor.layout.saved", actor_user_id=auth.user.id, object_type="floor", object_id=floor.id,
+                 details={"walls": len(body.walls), "aps": len(body.aps), "zones": len(body.zones), "revision": floor.revision})
+    db.commit()
+    db.refresh(floor)
+    return _floor_out(floor)
+
+
+@app.get("/api/v1/help")
+def read_help(_: AuthContext = Depends(require_ready_user)):
+    """The in-app help and CLI guide. Static content shipped with this release; readable by any signed-in user."""
+    return build_help()
+
+
+@app.post("/api/v1/aps/{ap_id}/observe", response_model=JobOut, status_code=202)
+def observe_access_point(ap_id: str, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    """Queue a read-only refresh of `show summary` and `show clients` for the Security, Network Services and Guests pages."""
+    ap = db.get(AccessPoint, ap_id)
+    if not ap:
+        raise HTTPException(status_code=404, detail="access point not found")
+    if ap.tls_trusted_at is None and ap.ssh_trusted_at is None:
+        raise HTTPException(status_code=409, detail="trust this access point's identity before reading from it")
+    if db.scalar(select(Job).where(Job.job_type == "observe", Job.access_point_id == ap.id, Job.status.in_(("queued", "running")))):
+        raise HTTPException(status_code=409, detail="a refresh for this access point is already queued or running")
+    job = enqueue_job(db, job_type="observe", access_point_id=ap.id, requested_by=auth.user.id, payload={})
+    record_event(db, action="ap.observe.queued", actor_user_id=auth.user.id, object_type="access_point", object_id=ap.id)
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+@app.get("/api/v1/aps/{ap_id}/observations")
+def read_observations(ap_id: str, _: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    """The newest live readings (summary facts and client table) for one AP. Administrators only: clients are personal data."""
+    ap = db.get(AccessPoint, ap_id)
+    if not ap:
+        raise HTTPException(status_code=404, detail="access point not found")
+    return {
+        "access_point": {"id": ap.id, "name": ap.name, "address": ap.address, "model": ap.model, "firmware_version": ap.firmware_version},
+        "observations": load_observations(db, ap.id),
+    }
+
+
+@app.get("/api/v1/aps/{ap_id}/network-config")
+def read_network_config(ap_id: str, _: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    """Security and network-services view of an access point's newest stored backup (read-only, secrets masked)."""
+    ap = db.get(AccessPoint, ap_id)
+    if not ap:
+        raise HTTPException(status_code=404, detail="access point not found")
+    backup = db.scalar(
+        select(ConfigBackup).where(ConfigBackup.access_point_id == ap.id).order_by(ConfigBackup.created_at.desc()).limit(1)
+    )
+    if backup is None:
+        raise HTTPException(status_code=409, detail="this access point has no stored backup yet; take a backup first")
+    try:
+        configuration = decrypt_backup(backup)
+    except Exception:
+        raise HTTPException(status_code=500, detail="the stored backup could not be decrypted or failed its integrity check")
+    return {
+        "access_point": {"id": ap.id, "name": ap.name, "address": ap.address, "model": ap.model, "firmware_version": ap.firmware_version},
+        "backup": {"id": backup.id, "created_at": backup.created_at, "change_source": backup.change_source, "reason": backup.reason},
+        "analysis": analyze_netconfig(configuration),
+    }
 
 
 @app.get("/api/v1/audit", response_model=list[AuditEventOut])

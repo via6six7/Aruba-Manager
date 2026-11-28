@@ -7,6 +7,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -134,6 +135,8 @@ class AccessPoint(Base, TimestampMixin):
     device_data: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_backup_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    backup_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, server_default="1")
+    backup_attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
     imported_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
@@ -145,6 +148,14 @@ class ConfigBackup(Base):
     __table_args__ = (
         CheckConstraint("source_protocol IN ('rest','ssh')", name="ck_backups_protocol"),
         CheckConstraint("plaintext_size >= 0", name="ck_backups_size"),
+        CheckConstraint(
+            "change_source IS NULL OR change_source IN ('baseline','unchanged','manager','external')",
+            name="ck_backups_change_source",
+        ),
+        CheckConstraint(
+            "export_status IS NULL OR export_status IN ('pending','exported','failed')",
+            name="ck_backups_export_status",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -158,6 +169,20 @@ class ConfigBackup(Base):
     reason: Mapped[str] = mapped_column(String(64), default="manual", nullable=False)
     created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    # Digest of the normalized configuration with secret values removed, so that a device
+    # that re-encrypts secrets on every read cannot look "changed" on every backup.
+    normalized_sha256: Mapped[str | None] = mapped_column(String(64))
+    # baseline = first backup of this AP; unchanged; manager = a manager deployment finished
+    # on this AP since the previous backup; external = changed with no manager deployment.
+    change_source: Mapped[str | None] = mapped_column(String(16))
+    diff_added: Mapped[int | None] = mapped_column(Integer)
+    diff_removed: Mapped[int | None] = mapped_column(Integer)
+    export_status: Mapped[str | None] = mapped_column(String(16))
+    exported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    export_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False, server_default="0")
+    export_next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    export_location: Mapped[str | None] = mapped_column(String(512))
+    export_error: Mapped[str | None] = mapped_column(Text)
 
     access_point: Mapped[AccessPoint] = relationship()
 
@@ -322,11 +347,163 @@ class DeploymentTarget(Base):
     access_point: Mapped[AccessPoint] = relationship()
 
 
+class BackupPolicy(Base, TimestampMixin):
+    """Singleton ('default') holding the backup schedule and the off-host copy target."""
+
+    __tablename__ = "backup_policy"
+    __table_args__ = (
+        CheckConstraint("interval_hours BETWEEN 1 AND 168", name="ck_backup_policy_interval"),
+        CheckConstraint("export_kind IS NULL OR export_kind IN ('sftp','local')", name="ck_backup_policy_export_kind"),
+    )
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default="default")
+    schedule_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default="0")
+    interval_hours: Mapped[int] = mapped_column(Integer, default=24, nullable=False, server_default="24")
+    scheduler_last_tick_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    export_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default="0")
+    export_kind: Mapped[str | None] = mapped_column(String(16))
+    # Non-secret target settings (host, port, username, remote_dir, pinned host key, ...).
+    export_settings: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    # SFTP password or private key, encrypted with the master key (purpose-bound).
+    export_secret_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
+    export_last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    export_last_error: Mapped[str | None] = mapped_column(Text)
+    updated_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class Site(Base, TimestampMixin):
+    """An office or campus. Buildings (and their floors) hang off a site."""
+
+    __tablename__ = "sites"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    address: Mapped[str | None] = mapped_column(String(256))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    buildings: Mapped[list["Building"]] = relationship(
+        back_populates="site", cascade="all, delete-orphan", passive_deletes=True, order_by="Building.name"
+    )
+
+
+class Building(Base, TimestampMixin):
+    __tablename__ = "buildings"
+    __table_args__ = (UniqueConstraint("site_id", "name", name="uq_buildings_site_name"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    site_id: Mapped[str] = mapped_column(ForeignKey("sites.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    site: Mapped[Site] = relationship(back_populates="buildings")
+    floors: Mapped[list["Floor"]] = relationship(
+        back_populates="building", cascade="all, delete-orphan", passive_deletes=True, order_by="Floor.level"
+    )
+
+
+def _empty_layout() -> dict:
+    return {"params": {"exponent": 3.0}, "walls": [], "aps": [], "zones": []}
+
+
+class Floor(Base, TimestampMixin):
+    """One level of a building: an uploaded plan image, its scale, and the planning layout drawn on it.
+
+    ``layout`` (walls, planned/placed APs, RF zones, model parameters) is in image-pixel coordinates and is
+    saved as one document guarded by ``revision`` so two editors cannot silently overwrite each other.
+    The plan image is a PNG or JPEG kept in the database (``deferred``: loaded only when asked for).
+    """
+
+    __tablename__ = "floors"
+    __table_args__ = (
+        UniqueConstraint("building_id", "name", name="uq_floors_building_name"),
+        CheckConstraint("plan_mime IS NULL OR plan_mime IN ('image/png','image/jpeg')", name="ck_floors_plan_mime"),
+        CheckConstraint("scale_px_per_m IS NULL OR scale_px_per_m > 0", name="ck_floors_scale"),
+        CheckConstraint("revision >= 1", name="ck_floors_revision"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    building_id: Mapped[str] = mapped_column(ForeignKey("buildings.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    level: Mapped[int] = mapped_column(Integer, default=0, nullable=False, server_default="0")
+    notes: Mapped[str | None] = mapped_column(Text)
+    plan_image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    plan_mime: Mapped[str | None] = mapped_column(String(16))
+    plan_width: Mapped[int | None] = mapped_column(Integer)
+    plan_height: Mapped[int | None] = mapped_column(Integer)
+    plan_sha256: Mapped[str | None] = mapped_column(String(64))
+    plan_size: Mapped[int | None] = mapped_column(Integer)
+    plan_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    scale_px_per_m: Mapped[float | None] = mapped_column(Float)
+    layout: Mapped[dict] = mapped_column(JSON, default=_empty_layout, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, default=1, nullable=False, server_default="1")
+
+    building: Mapped[Building] = relationship(back_populates="floors")
+
+
+class DiagnosticBundle(Base):
+    """A support bundle collected from one access point: allow-listed read-only command output.
+
+    The output can contain secrets (a support bundle is a dump of device state), so it is stored only as
+    an encrypted blob (gzip of JSON, AES-GCM with a purpose- and object-bound key). Listings expose the
+    per-command summary in ``commands``, never the output.
+    """
+
+    __tablename__ = "diagnostic_bundles"
+    __table_args__ = (
+        CheckConstraint("profile IN ('snapshot','full')", name="ck_diag_bundles_profile"),
+        CheckConstraint("state IN ('complete','partial')", name="ck_diag_bundles_state"),
+        CheckConstraint("source_protocol IN ('rest','ssh')", name="ck_diag_bundles_protocol"),
+        CheckConstraint("plaintext_size >= 0 AND stored_size >= 0", name="ck_diag_bundles_size"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    access_point_id: Mapped[str] = mapped_column(
+        ForeignKey("access_points.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    profile: Mapped[str] = mapped_column(String(16), nullable=False)
+    # complete = every command produced output; partial = something failed, timed out, was cut, or was skipped.
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    source_protocol: Mapped[str] = mapped_column(String(16), nullable=False)
+    model: Mapped[str | None] = mapped_column(String(64))
+    firmware_version: Mapped[str | None] = mapped_column(String(128))
+    commands: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    payload_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    plaintext_size: Mapped[int] = mapped_column(Integer, nullable=False)   # device output, uncompressed
+    stored_size: Mapped[int] = mapped_column(Integer, nullable=False)      # encrypted blob
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)  # of the packed (gzip) bytes
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+    access_point: Mapped[AccessPoint] = relationship()
+
+
+class ApObservation(Base):
+    """The newest live reading of one kind ('summary' = show summary facts, 'clients' = show clients) from an AP.
+
+    One row per (access point, kind), overwritten on each reading: this is "what the AP says now", not history. The
+    data never holds secrets (summary secrets are dropped on parsing) but 'clients' holds client MACs, names and IPs, so
+    only administrators can read it.
+    """
+
+    __tablename__ = "ap_observations"
+    __table_args__ = (
+        UniqueConstraint("access_point_id", "kind", name="uq_ap_observations_ap_kind"),
+        CheckConstraint("kind IN ('summary','clients')", name="ck_ap_observations_kind"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    access_point_id: Mapped[str] = mapped_column(ForeignKey("access_points.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    data: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+
+
 class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (
         CheckConstraint(
-            "job_type IN ('probe','discover','backup','deploy','rollback_deployment')",
+            "job_type IN ('probe','discover','backup','deploy','rollback_deployment','export_probe','export_test',"
+            "'diagnostics','observe')",
             name="ck_jobs_type",
         ),
         CheckConstraint("status IN ('queued','running','succeeded','failed')", name="ck_jobs_status"),
@@ -366,6 +543,7 @@ class AuditEvent(Base):
 
 Index("ix_jobs_queue", Job.status, Job.not_before, Job.created_at)
 Index("ix_backups_ap_created", ConfigBackup.access_point_id, ConfigBackup.created_at)
+Index("ix_diag_bundles_ap_created", DiagnosticBundle.access_point_id, DiagnosticBundle.created_at)
 Index("ix_login_attempt_lookup", LoginAttempt.username, LoginAttempt.client_key, LoginAttempt.created_at)
 Index("ix_deployments_status_created", Deployment.status, Deployment.created_at)
 Index("ix_deployment_targets_wave", DeploymentTarget.deployment_id, DeploymentTarget.wave, DeploymentTarget.order_index)

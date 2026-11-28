@@ -5,6 +5,7 @@ import http.client
 import json
 import socket
 import ssl
+import time
 from dataclasses import asdict
 from urllib.parse import quote, urlencode
 
@@ -101,6 +102,22 @@ def probe_rest_identity(host: str, port: int, tls_mode: str) -> RestIdentity:
         return RestIdentity(reachable=False, strict_valid=False, error=str(exc)[:500])
 
 
+def _read_bounded(response: http.client.HTTPResponse, limit: int, timeout: float | None) -> bytes:
+    """Read a body in chunks so a wall-clock deadline and the size limit are both enforced."""
+    deadline = time.monotonic() + timeout if timeout else None
+    chunks: list[bytes] = []
+    size = 0
+    while size <= limit:
+        if deadline is not None and time.monotonic() > deadline:
+            raise TimeoutError("timed out waiting for the REST reply to finish")
+        chunk = response.read(min(65536, limit + 1 - size))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        size += len(chunk)
+    return b"".join(chunks)
+
+
 class PinnedHTTPSClient:
     def __init__(
         self,
@@ -116,7 +133,7 @@ class PinnedHTTPSClient:
         self.expected_fingerprint = expected_fingerprint
         self.settings = get_settings()
 
-    def _connect(self) -> tuple[http.client.HTTPSConnection, str]:
+    def _connect(self, timeout: float | None = None) -> tuple[http.client.HTTPSConnection, str]:
         strict = self.tls_mode == "strict"
         if not strict and not self.expected_fingerprint:
             raise DeviceIdentityMismatch("REST TLS identity has not been trusted")
@@ -138,6 +155,9 @@ class PinnedHTTPSClient:
                 raise DeviceIdentityMismatch(
                     f"REST TLS certificate changed: expected {self.expected_fingerprint}, received {fingerprint}"
                 )
+            if timeout:
+                # Connecting keeps the short default; only the wait for a slow command's reply is lengthened.
+                sock.settimeout(timeout)
             return connection, fingerprint
         except DeviceIdentityMismatch:
             raise
@@ -151,8 +171,13 @@ class PinnedHTTPSClient:
         path: str,
         *,
         payload: dict | None = None,
+        timeout: float | None = None,
+        max_bytes: int | None = None,
     ) -> dict:
-        connection, _ = self._connect()
+        """``timeout`` (seconds) bounds the whole reply and ``max_bytes`` its size; both default to the
+        short limits every ordinary request uses. Support-bundle commands pass larger values."""
+        limit = max_bytes or _MAX_RESPONSE_BYTES
+        connection, _ = self._connect(timeout)
         body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode("utf-8")
         headers = {
             "Accept": "application/json",
@@ -163,8 +188,11 @@ class PinnedHTTPSClient:
         try:
             connection.request(method, path, body=body, headers=headers)
             response = connection.getresponse()
-            raw = response.read(_MAX_RESPONSE_BYTES + 1)
-            if len(raw) > _MAX_RESPONSE_BYTES:
+            if timeout or max_bytes:
+                raw = _read_bounded(response, limit, timeout)
+            else:
+                raw = response.read(_MAX_RESPONSE_BYTES + 1)
+            if len(raw) > limit:
                 raise DeviceProtocolError("REST response exceeded safety limit")
             if response.status < 200 or response.status >= 300:
                 raise DeviceProtocolError(f"REST returned HTTP {response.status}")
@@ -213,11 +241,16 @@ class ArubaInstantRestSession:
             raise DeviceAuthenticationError(_response_error(response, "Aruba REST login failed"))
         self.sid = str(response["sid"])
 
-    def show(self, command: str) -> str:
+    def show(self, command: str, *, timeout: float | None = None, max_bytes: int | None = None) -> str:
         if not self.sid:
             raise DeviceProtocolError("REST session is not authenticated")
         query = urlencode({"iap_ip_addr": self.host, "cmd": command, "sid": self.sid}, quote_via=quote)
-        response = self.client.request_json("GET", f"/rest/show-cmd?{query}")
+        extra: dict = {}
+        if timeout:
+            extra["timeout"] = timeout
+        if max_bytes:
+            extra["max_bytes"] = max_bytes
+        response = self.client.request_json("GET", f"/rest/show-cmd?{query}", **extra)
         if not _response_succeeded(response):
             try:
                 status_code = int(response.get("Status-code"))

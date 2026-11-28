@@ -1,0 +1,117 @@
+
+Name                 :SetMeUp-DD:EE:01
+System Location      :
+Domain               :
+VC IP Address        :0.0.0.0
+VC IPv6 Address      :::
+AP1X                 :NONE
+VC VLAN              :0
+VC Mask              :0.0.0.0
+VC Gateway           :0.0.0.0
+VC DNS               :0.0.0.0
+IP Mode              :v4-only
+Cluster-Security DTLS:enable
+Content Filtering    :disable
+Terminal Access      :enable
+Telnet Server        :disable
+Activate Disable     :disable
+Organization         :
+Disable ciphers      :
+Airwave Server       :
+Airwave Backup Server:
+Airwave Prov Backup  :
+Number of VC transition  :0
+Airwave Shared Key   :
+Airwave Config Via   :DHCP
+Airwave              :Not Set Up
+Aruba Central Server  :
+Aruba Central        :Not Set Up
+Managed Via          :Local
+Syslog Server        :0.0.0.0
+Syslog Server        :0.0.0.0
+Syslog Server        :0.0.0.0
+Syslog Level         :warn
+Band                 :all
+Conductor IP Address   *:0.0.0.0
+IP Address           :0.0.0.0
+Netmask              :N/A
+Gateway              :N/A
+IPv6 Address         :--
+Conductor Key           :00000000000000000000000000000000000000000000000000
+Elected Time         :57s
+Dynamic Radius Proxy :disable
+Dynamic Tacacs Proxy :disable
+NTP Server           :
+Configuration Dirty  :disable
+Allow New APs        :disable
+Classification       :disable
+Containment Confirm  :enable
+Wireless Containment :disable
+Wired Containment    :disable
+Wired Containment AP Adjacent MAC  :disable
+Wired Containment Suspect L3 Rogue :disable
+Rogue Containment    :disable
+LED Off              :disable
+AppRF Visibility     :none
+URL Visibility       :disable
+WebCC Visibility     :disable
+Image Server State   :error
+Image Server Message :payload_empty
+New Image Version    :
+New Image URL        :
+New DRT Version      :
+New DRT URL          :
+Factory SSID         :SetMeUp
+Image Sync Via       :Conductor
+AP Alerts            :0
+Client Alerts        :0
+Active Faults        :0
+Fault History        :0
+Usb Support          :YES
+Serial Number        :CNTESTSER1
+OpenDNS Status       :Not connected
+TFTP Dump Server     :0.0.0.0
+Inactivity-ap-timeout:60
+Config Sync Status   :TRUE
+VPN Status           :Not Set Up
+Mobility Acccess Switch Integration :disable
+Deny inter user bridging            :disable
+Deny local routing                  :disable
+Support Connection Status           :Not Connected
+Dynamic CPU Management:auto
+Restrict Corporate Access:disable
+SLAAC IP Address:--
+Link Local IP Address:--
+0 Clients
+---------
+MAC  Name  IP Address  ESSID  Access Point
+---  ----  ----------  -----  ------------
+1 Network
+---------
+Profile Name  ESSID             Clients     Status   Type
+------------  -----             -------     ------   ----
+SetMeUp       SetMeUp-DD:EE:01  0           Enabled  employee
+1 Access Point
+--------------
+MAC                IP Address        Name               Clients  Need Antenna Config
+---                ----------        ----               -------  -------------------
+aa:bb:cc:dd:ee:01  0.0.0.0           aa:bb:cc:dd:ee:01  0        No
+Restricted Management Access Subnets
+------------------------------------
+Subnet IP Address  Subnet Mask
+-----------------  -----------
+RADIUS Servers
+--------------
+Name               IP Address        Port               Key                                                                                                                               Timeout              Retry Count  NAS IP Address  NAS Identifier  RFC3576  Airgroup RFC3576-ONLY  Airgroup RFC3576 port  DRP IP  DRP Mask  DRP VLAN  DRP Gateway  RFC5997
+----               ----------        ----               ---                                                                                                                               -------              -----------  --------------  --------------  -------  ---------------------  ---------------------  ------  --------  --------  -----------  -------
+InternalServer     127.0.0.1         1616               00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000  5                    3                                                                            0                                                               n
+1 AP Class
+----------
+Name               APs
+----               ---
+Hercules           1
+OOS Hold On Time       :30
+Manual Denylist Count :0
+Certificate Installed: :No
+Auto save        :Enabled
+New Password :Do not change password

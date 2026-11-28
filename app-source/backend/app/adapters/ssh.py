@@ -5,12 +5,15 @@ import re
 from dataclasses import asdict
 
 from app.adapters.base import (
+    CollectSpec,
     DeviceAuthenticationError,
     DeviceIdentityMismatch,
     DeviceProtocolError,
     NetworkUnavailable,
     SSHIdentity,
+    section_result,
 )
+from app.adapters.parsers import clean_raw_output, cli_rejection
 from app.settings import get_settings
 
 
@@ -80,13 +83,18 @@ async def _probe(host: str, port: int) -> SSHIdentity:
     asyncssh = _import_asyncssh()
     settings = get_settings()
     try:
-        key = await asyncssh.get_server_host_key(
-            host,
-            port=port,
-            connect_timeout=settings.network_connect_timeout_seconds,
-            config=None,
-            kex_algs=_ALLOWED_KEX_ALGS,
-            server_host_key_algs=_ALLOWED_HOST_KEY_ALGS,
+        # get_server_host_key() takes no timeout keyword (the old code passed connect_timeout, which raised a
+        # TypeError that was swallowed below, so every probe reported "unreachable") and misbehaves when given
+        # an options object, so bound it with asyncio instead. It builds its own client options and loads no keys.
+        key = await asyncio.wait_for(
+            asyncssh.get_server_host_key(
+                host,
+                port=port,
+                config=None,
+                kex_algs=_ALLOWED_KEX_ALGS,
+                server_host_key_algs=_ALLOWED_HOST_KEY_ALGS,
+            ),
+            timeout=settings.network_connect_timeout_seconds,
         )
         if key is None:
             return SSHIdentity(reachable=False, error="server did not present an SSH host key")
@@ -97,6 +105,8 @@ async def _probe(host: str, port: int) -> SSHIdentity:
             host_key_line=exported,
             algorithm=key.get_algorithm(),
         )
+    except asyncio.TimeoutError:
+        return SSHIdentity(reachable=False, error="timed out waiting for the SSH server to present a host key")
     except Exception as exc:
         return SSHIdentity(reachable=False, error=str(exc)[:500])
 
@@ -130,6 +140,33 @@ async def _read_until_prompt(stream, timeout: float) -> str:
     raise DeviceProtocolError("SSH session closed before a CLI prompt was received")
 
 
+def _connect_kwargs(host: str, port: int, username: str, password: str, expected_host_key_line: str) -> dict:
+    """Connection options shared by every SSH session: pinned host key, password only, modern algorithms."""
+    settings = get_settings()
+    return {
+        "username": username,
+        "password": password,
+        "known_hosts": f"[{host}]:{port} {expected_host_key_line}\n".encode("ascii"),
+        "client_keys": [],
+        "agent_path": None,
+        "config": None,
+        "connect_timeout": settings.network_connect_timeout_seconds,
+        "login_timeout": settings.network_command_timeout_seconds,
+        "keepalive_interval": 10,
+        "keepalive_count_max": 2,
+        "kex_algs": _ALLOWED_KEX_ALGS,
+        "server_host_key_algs": _ALLOWED_HOST_KEY_ALGS,
+        "encryption_algs": _ALLOWED_ENCRYPTION_ALGS,
+        "mac_algs": _ALLOWED_MAC_ALGS,
+        "compression_algs": ["none"],
+        "gss_kex": False,
+        "gss_auth": False,
+        "kbdint_auth": False,
+        "public_key_auth": False,
+        "password_auth": True,
+    }
+
+
 async def _run_commands(
     *,
     host: str,
@@ -141,31 +178,11 @@ async def _run_commands(
 ) -> dict[str, str]:
     asyncssh = _import_asyncssh()
     settings = get_settings()
-    known_hosts = f"[{host}]:{port} {expected_host_key_line}\n".encode("ascii")
     try:
         async with asyncssh.connect(
             host,
             port=port,
-            username=username,
-            password=password,
-            known_hosts=known_hosts,
-            client_keys=[],
-            agent_path=None,
-            config=None,
-            connect_timeout=settings.network_connect_timeout_seconds,
-            login_timeout=settings.network_command_timeout_seconds,
-            keepalive_interval=10,
-            keepalive_count_max=2,
-            kex_algs=_ALLOWED_KEX_ALGS,
-            server_host_key_algs=_ALLOWED_HOST_KEY_ALGS,
-            encryption_algs=_ALLOWED_ENCRYPTION_ALGS,
-            mac_algs=_ALLOWED_MAC_ALGS,
-            compression_algs=["none"],
-            gss_kex=False,
-            gss_auth=False,
-            kbdint_auth=False,
-            public_key_auth=False,
-            password_auth=True,
+            **_connect_kwargs(host, port, username, password, expected_host_key_line),
         ) as connection:
             process = await connection.create_process(
                 term_type="vt100", term_size=(200, 48), encoding="utf-8"
@@ -249,6 +266,214 @@ def run_ssh_config_commands(
     )
     validate_cli_results(results)
     return results
+
+
+# ---------------------------------------------------------------------------------------------
+# Diagnostics collector
+#
+# `_read_until_prompt` above treats ANY line ending in '#' or '>' as the prompt and re-joins and
+# re-scans its whole buffer for every 4 KB chunk. Both are fine for configuration-sized output and
+# wrong for `show tech-support`: a '<html>' or '---#' line inside megabytes of output would end the
+# read early and leave the rest to be mistaken for the next command's output, and the rescans are
+# quadratic. The collector therefore (1) looks only at the last, unterminated line of a short rolling
+# tail, (2) requires that line to equal the exact prompt the AP printed earlier (or, before the prompt
+# is known, to look like one AND be followed by a quiet moment), and (3) enforces a size cap by
+# dropping the excess while still draining the session so it stays in step.
+# ---------------------------------------------------------------------------------------------
+
+_QUIET_SECONDS = 0.75
+_TAIL_CHARS = 1024
+_GENERIC_PROMPT = re.compile(r"^[^\n]{1,160}[#>]$")
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _last_line(text: str) -> str:
+    return text.rsplit("\n", 1)[-1].replace("\r", "").strip()
+
+
+class _Read:
+    __slots__ = ("text", "outcome", "dropped", "prompt_line")
+
+    def __init__(self, text: str, outcome: str, dropped: bool, prompt_line: str | None) -> None:
+        self.text = text
+        self.outcome = outcome            # "prompt" | "timeout" | "closed"
+        self.dropped = dropped            # output beyond max_bytes was discarded
+        self.prompt_line = prompt_line    # the prompt text when outcome == "prompt"
+
+
+async def _read_section(stream, *, prompt: str | None, timeout: float, max_bytes: int) -> _Read:
+    """Read one command's output. ``prompt`` is the exact prompt line once known."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    kept: list[str] = []
+    kept_bytes = 0
+    dropped = False
+    tail = ""
+    while True:
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            return _Read("".join(kept), "timeout", dropped, None)
+        candidate = _last_line(tail)
+        generic_hit = prompt is None and bool(_GENERIC_PROMPT.match(candidate))
+        wait = min(remaining, _QUIET_SECONDS) if generic_hit else remaining
+        try:
+            chunk = await asyncio.wait_for(stream.read(65536), timeout=wait)
+        except asyncio.TimeoutError:
+            if generic_hit:
+                return _Read("".join(kept), "prompt", dropped, candidate)
+            return _Read("".join(kept), "timeout", dropped, None)
+        if chunk == "":
+            return _Read("".join(kept), "closed", dropped, None)
+        tail = (tail + chunk)[-_TAIL_CHARS:]
+        if not dropped:
+            size = len(chunk.encode("utf-8", errors="replace"))
+            if kept_bytes + size > max_bytes:
+                room = max(max_bytes - kept_bytes, 0)
+                kept.append(chunk.encode("utf-8", errors="replace")[:room].decode("utf-8", errors="ignore"))
+                kept_bytes = max_bytes
+                dropped = True
+            else:
+                kept.append(chunk)
+                kept_bytes += size
+        if prompt is not None and _last_line(tail) == prompt:
+            return _Read("".join(kept), "prompt", dropped, prompt)
+
+
+def _strip_trailing_prompt(text: str, prompt: str | None) -> str:
+    if prompt and _last_line(text) == prompt:
+        return text.rsplit("\n", 1)[0] if "\n" in text else ""
+    return text
+
+
+async def _collect_sections(
+    *,
+    host: str,
+    port: int,
+    username: str,
+    password: str,
+    expected_host_key_line: str,
+    specs: list[CollectSpec],
+    total_limit: int,
+    overall_timeout: float,
+) -> list[dict]:
+    asyncssh = _import_asyncssh()
+    settings = get_settings()
+    loop = asyncio.get_running_loop()
+    sections: list[dict] = []
+    try:
+        async with asyncssh.connect(
+            host, port=port, **_connect_kwargs(host, port, username, password, expected_host_key_line)
+        ) as connection:
+            # errors="replace": diagnostic output can contain bytes that are not valid UTF-8.
+            process = await connection.create_process(
+                term_type="vt100", term_size=(200, 48), encoding="utf-8", errors="replace"
+            )
+            try:
+                start = loop.time()
+                first = await _read_section(
+                    process.stdout, prompt=None, timeout=settings.network_command_timeout_seconds, max_bytes=65536
+                )
+                if first.outcome != "prompt":
+                    process.stdin.write("\n")
+                    await process.stdin.drain()
+                    first = await _read_section(
+                        process.stdout, prompt=None, timeout=settings.network_command_timeout_seconds, max_bytes=65536
+                    )
+                if first.outcome != "prompt":
+                    raise DeviceProtocolError("timed out waiting for the Aruba CLI prompt")
+                prompt = first.prompt_line
+
+                # The answer to a trivial command is cleanly delimited, so re-learn the prompt from it.
+                process.stdin.write("no paging\n")
+                await process.stdin.drain()
+                second = await _read_section(
+                    process.stdout, prompt=prompt, timeout=settings.network_command_timeout_seconds, max_bytes=65536
+                )
+                if second.outcome == "prompt":
+                    prompt = second.prompt_line
+
+                used = 0
+                aborted: str | None = None
+                for spec in specs:
+                    if _CONTROL_CHARS.search(spec.command):
+                        raise ValueError("diagnostic command contains control characters")
+                    elapsed = loop.time() - start
+                    if aborted is None and elapsed >= overall_timeout:
+                        aborted = "the overall collection time limit was reached"
+                    if aborted is None and used >= total_limit:
+                        aborted = "the bundle size limit was reached"
+                    if aborted:
+                        sections.append(section_result(spec.command, "skipped", message=f"not run: {aborted}"))
+                        continue
+                    budget = max(min(spec.max_bytes, total_limit - used), 1)
+                    timeout = max(min(spec.timeout_seconds, overall_timeout - elapsed), 1.0)
+                    began = loop.time()
+                    process.stdin.write(spec.command + "\n")
+                    await process.stdin.drain()
+                    read = await _read_section(process.stdout, prompt=prompt, timeout=timeout, max_bytes=budget)
+                    took = loop.time() - began
+                    text = clean_raw_output(_strip_trailing_prompt(read.text, prompt if read.outcome == "prompt" else None), spec.command)
+                    # Budget is spent on what was actually kept off the wire, not on the cleaned text (which is a
+                    # little shorter: echo and prompt removed), so a capped command always exhausts its budget.
+                    used += budget if read.dropped else len(read.text.encode("utf-8", errors="replace"))
+                    if read.outcome == "timeout":
+                        sections.append(section_result(spec.command, "timeout", text, took,
+                                                 f"no CLI prompt within {int(timeout)} s; output so far is kept"))
+                        aborted = "an earlier command timed out and the session can no longer be trusted"
+                    elif read.outcome == "closed":
+                        sections.append(section_result(spec.command, "failed", text, took, "the AP closed the SSH session"))
+                        aborted = "the AP closed the SSH session"
+                    elif read.dropped:
+                        sections.append(section_result(spec.command, "truncated", text, took,
+                                                 f"output was longer than {budget} bytes and was cut"))
+                    else:
+                        rejection = cli_rejection(text)
+                        if rejection:
+                            sections.append(section_result(spec.command, "error", text, took, f"the AP refused it: {rejection}"))
+                        else:
+                            sections.append(section_result(spec.command, "ok", text, took))
+                if aborted is None:
+                    process.stdin.write("exit\n")
+                    await process.stdin.drain()
+                return sections
+            finally:
+                process.close()
+    except asyncssh.HostKeyNotVerifiable as exc:
+        raise DeviceIdentityMismatch(f"SSH host key verification failed: {exc}") from exc
+    except asyncssh.PermissionDenied as exc:
+        raise DeviceAuthenticationError("Aruba SSH authentication failed") from exc
+    except DeviceProtocolError:
+        raise
+    except (OSError, asyncio.TimeoutError, asyncssh.Error) as exc:
+        raise NetworkUnavailable(f"SSH connection failed: {exc}") from exc
+
+
+def collect_ssh_sections(
+    *,
+    host: str,
+    port: int,
+    username: str,
+    password: str,
+    expected_host_key_line: str | None,
+    specs: list[CollectSpec],
+    total_limit: int,
+    overall_timeout: float,
+) -> list[dict]:
+    """Run allow-listed read-only commands and return one section per command (see ``_section``)."""
+    if not expected_host_key_line:
+        raise DeviceIdentityMismatch("SSH host key has not been trusted")
+    return asyncio.run(
+        _collect_sections(
+            host=host,
+            port=port,
+            username=username,
+            password=password,
+            expected_host_key_line=expected_host_key_line,
+            specs=specs,
+            total_limit=total_limit,
+            overall_timeout=overall_timeout,
+        )
+    )
 
 
 def identity_summary(host: str, port: int) -> dict:

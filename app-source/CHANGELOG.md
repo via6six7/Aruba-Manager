@@ -1,5 +1,136 @@
 # Changelog
 
+## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.1, 2026-11-21)
+
+The application release number stays 0.1.4.5 because the packaged installer binaries pin it; the package version changes. Migrations `0004_backups`, `0005_diagnostics`, `0006_sites` and `0007_observations` add the schema.
+
+### Added
+
+- **Scheduler.** The worker enqueues due `backup` jobs on a tick (default 30 s, at most 5 per tick,
+  `SKIP LOCKED` row claims). Settings: `SCHEDULER_TICK_SECONDS`, `SCHEDULER_MAX_ENQUEUE_PER_TICK`,
+  `SCHEDULER_MAX_EXPORTS_PER_TICK`. Per-AP pause switch.
+- **Change attribution** for every backup: `baseline`, `unchanged`, `manager`, or `external`, with
+  line counts and an audit event for outside changes. Secret values are neither compared nor shown.
+- **Block-aware configuration diff** (`GET /api/v1/backups/{id}/diff`) and a Compare view.
+- **Encrypted off-host copies** to an SFTP server (pinned host key, password or key) or a mounted
+  folder, with retry/backoff, status, a connection test, and a standalone recovery script
+  (`scripts/decrypt-offhost-backup.py`).
+- **Dashboard** backup health: last good backup, failures, outside changes, scheduler freshness,
+  off-host status; Backups page with schedule, per-AP status and history.
+- **Identity and operating-mode facts**, read from `show summary`, `show ap-env`, `show swarm state` and
+  `show version` and stored with each AP: managed-via, virtual-controller IP, conductor/member role,
+  cluster config-sync state, uptime and reboot cause (shown in the AP details dialog). New discovery
+  commands are best-effort, so firmware without them simply yields fewer fields.
+- **AP class, serial and cluster members** from the real `show summary` / `show aps` layouts: the
+  `AP Class` table (for example Hercules), and the `show aps` table parsed by column position (it has
+  blank cells). Stored as `identity.ap_classes` / `ap_class` (only when there is exactly one class) and
+  `identity.cluster_members`. A virtual-controller address of `0.0.0.0` is treated as "none yet".
+- **AOS 10 explanation corrected.** An AP on AOS 10 that reports `Aruba Central: Not Set Up` is no longer
+  described as "Central managed": the reason now says it runs AOS 10, is not connected to Central, that
+  this manager manages Instant AOS-8 only, and which Instant range the catalog lists for that model.
+- **`externally_managed`** compatibility status: an AP that reports it is managed by something other than
+  itself is blocked from local writes in the discover job, the deployment preview and the worker.
+- Parsers were written against real output from two AP-325s: Instant 8.10.0.24 (a conductor) and a
+  factory-fresh AOS 10.4.1.9; fixtures (identifying values and keys replaced) are in
+  `tests/fixtures/instant_8_10_ap325` and `tests/fixtures/aos10_4_ap325_factory_default`.
+  Multi-AP clusters have not been seen yet.
+- **Diagnostics page.** Health findings per access point (unreachable or identity changed, stale data, cluster
+  config-sync, crash-like reboot cause, recent restart, image-server error, blocked platform, failing/overdue
+  backups), each quoting its evidence, plus on-demand support bundles: a quick snapshot or a full bundle
+  including `show tech-support`. Bundles are collected by the worker over SSH or REST from a fixed allow-list
+  of read-only `show` commands (the API takes a profile name, never a command), stored encrypted
+  (`diagnostic_bundles`, migration `0005_diagnostics`), kept per access point (`DIAGNOSTIC_RETENTION_PER_AP`,
+  default 5), viewed with secrets masked, and downloaded masked (default, best effort) or raw (confirmed and
+  audited). Administrator-only except for health and bundle metadata. API: `GET /api/v1/diagnostics`,
+  `POST /api/v1/aps/{id}/diagnostics`, `GET|DELETE /api/v1/diagnostics/bundles[/{id}]`,
+  `GET .../{id}/view`, `POST .../{id}/export`.
+- **Sites & Maps.** Site → building → floor management; upload a PNG/JPEG floor plan, set its scale from two
+  points, draw walls (six materials), place planned or inventory access points per band, and draw RF zones
+  (coverage with its own target and band, or excluded). A **predicted heat map** (signal, meets-target, APs in
+  range) and a per-zone coverage report are computed in the browser. Layouts save as one revision-guarded
+  document; replacing a plan with a differently sized image asks before discarding what was drawn. Migration
+  `0006_sites`; API `GET /api/v1/rf/model`, `/sites`, `/buildings`, `/floors` (`/plan`, `/scale`, `/layout`).
+  Administrator-only to change; everyone can look. The RF model is a planning estimate (typical wall losses,
+  log-distance falloff) and is not measured from the APs.
+- Plan upload takes the raw image body and reads only the image header (no image library, no multipart parser, no
+  new dependency); SVG and PDF are refused; the size limit is raised to 10 MiB for that route only, for signed-in
+  requests only.
+- **Security and Network Services pages** (read-only). From an access point's newest backup: auth servers, how each
+  SSID authenticates (802.1X, MAC authentication, pre-shared key, open), access rules, SNMP (v1/v2c/v3), syslog and the
+  HTTP proxy, with every secret masked (SNMPv3 users and proxy credentials more strictly) and every unrecognised
+  block listed. `GET /api/v1/aps/{id}/network-config`, administrators only. The pages say "not recognised", never
+  "not configured". Recognition follows documented Instant syntax and is validated only against synthetic
+  configurations; editing these settings is not implemented.
+- **Help & CLI guide.** A searchable in-app guide (search as you type, `/` to focus, filters by kind and by
+  verification level, "did you mean", highlighted matches) with 21 guides, 12 troubleshooting entries, 7 CLI
+  recipes, observed commands with sanitised real samples (show version, about, summary, aps, ap-env, swarm state),
+  configuration-syntax notes, and an index of all 202 top-level `show` commands an AP-325 (AOS 10.4.1.9) printed,
+  verbatim. Every entry carries a verification level (seen on your AP / listed by your AP / expected, unverified /
+  this application); tests enforce that sample output exists only for captured commands and contains no secret or
+  identifying value. Other pages link into it. `GET /api/v1/help`. Nothing is copied from Aruba/HPE documentation.
+- **Live readings and the Guests & Clients page.** Refresh from AP reads `show summary` and `show clients` (read-only,
+  on demand, and `show summary` at every discovery) and keeps only the newest reading (migration `0007_observations`,
+  job type `observe`). Security and Network Services gain live panels from the real `show summary` layout: management-plane
+  settings, restricted management subnets, the RADIUS server list, the SSID table, NTP/DNS/addressing and syslog slots.
+  Guests & Clients shows the client table (filter, sort, per-SSID counts) and guest-type or captive-portal networks. The
+  `show clients` layout has never been captured, so the table is read by its own header row, unfamiliar columns are kept,
+  raw output is shown when no table is recognised, and signal/speed are shown exactly as printed. Secrets are dropped
+  before storage; client data is administrator-only and kept out of the AP list, jobs and audit log.
+  `GET /api/v1/aps/{id}/observations`, `POST /api/v1/aps/{id}/observe`.
+- **SSH diagnostics collector** that survives support-sized output: exact-prompt detection on the last line only,
+  size cap with session draining, per-command and overall time limits, tolerant of invalid UTF-8.
+- REST client: optional per-call reply timeout and size limit (ordinary requests are unchanged).
+
+- API: `GET/PUT /api/v1/backup-policy`, `PUT/DELETE /api/v1/backup-policy/export`,
+  `POST /api/v1/backup-policy/export/{probe,test}` (queued for the worker), `GET /api/v1/backup-status`,
+  `PUT /api/v1/aps/{id}/backup-enabled`, `GET /api/v1/jobs/{id}`.
+
+### Fixed
+
+- **An AP's name could change its detected model.** Discovery searched the joined output of every
+  command (including the running configuration, where AP and SSID names live) for something that looked
+  like a model, so an AP-325 named `AP515-LOBBY` was treated as an AP-515 and given that model's
+  firmware range. The model is now read from the `ArubaOS (MODEL: ...)` line of `show version`; if
+  that line is missing the model is unknown (`model_unknown`, read-only) rather than guessed.
+- **SSH host-key probing never worked.** `adapters/ssh.py` passed `connect_timeout` to
+  `asyncssh.get_server_host_key()`, which does not accept it. The resulting `TypeError` was swallowed
+  and every probe reported the server "unreachable", so an access point's SSH host key could never be
+  fetched or trusted, and access points reachable only over SSH could not be onboarded. The probe now
+  bounds itself with `asyncio.wait_for`. Found by a full-stack test; every earlier test mocked the probe.
+  A regression test now probes a real in-process SSH server.
+
+### Changed
+
+- `compose.yaml` forwards `DIAGNOSTIC_RETENTION_PER_AP` (the runbook names it); a test now checks that every tunable the runbook names is forwarded.
+- Web dialogs sized by their card instead of a fixed 600 px box (wide dialogs were clipped and their
+  Save/Cancel buttons were off-screen).
+
+### Validation limits
+
+Live readings: the `show summary` parser is tested against both real AP-325 captures. The `show clients` parser has only
+synthetic tables to go on (no real client output exists yet), so its column mapping is unverified; the raw-output fallback
+exists for that reason.
+
+Help: the search was tested against the real content under node (including odd input, filters, suggestions and
+mutations); the content's honesty rules are tested. Only two AP-325 captures exist, so everything about other models
+(AP-315, AP-535) and about commands beyond `show ?` is labelled as listed or expected, not observed.
+
+Security / Network Services: tested on synthetic configurations written from documented Instant syntax (parsing,
+masking including positional proxy credentials, "nothing is hidden", odd input), plus the API and the page in a
+headless browser. No real running configuration has been used yet, so stanza names on real firmware are unverified.
+
+Sites & Maps: the API and the heat-map maths are covered by automated tests (the maths by hand-computed values
+run under node), and the editor was driven in a headless browser with synthetic mouse events. Nothing has been
+compared with a real site survey, so the predicted signal levels are unvalidated.
+
+Diagnostics: the collector was tested against an in-process SSH server imitating an Aruba CLI (large output full
+of prompt-lookalike lines, size cap, refusals, a silent AP, a dropped connection, wrong host key and password).
+Health-finding wording comes from two AP-325 captures. Support-bundle commands and REST collection have not been
+run on a real access point; nothing has been seen from an AP-315 or AP-535.
+
+Normalization and diff rules were tested with synthetic Instant-style configurations; SFTP was tested
+against an in-process SSH server. Neither has been run against real access points or a real NAS.
+
 ## 0.1.4.5 — web GUI freeze fix (package v0.1.5.1-alpha.2, 2026-11-20)
 
 Release number is unchanged because the packaged installer binaries pin it;
