@@ -1,10 +1,15 @@
-ARUBA MANAGER v0.1.5.2-alpha.8 VALIDATION RESULTS
+ARUBA MANAGER v0.1.5.2-alpha.9 VALIDATION RESULTS
 Generated: 2026-11-22
 Embedded application: v0.1.4.5 (release number unchanged; application source changed substantially)
 Built on: v0.1.5.1-alpha.2 (web GUI freeze fix), which this package keeps.
 Supersedes v0.1.5.2-alpha.1 to -alpha.6, which should not be installed (see the real access point and Proxmox sections below).
 
 PASSED
+- alpha.9 (heat map v2): the new maths (heights, SNR, co-channel SINR, the channel plan checked against an exhaustive search on a small case, weakest spots, calibration, plus
+  every earlier hand-computed value unchanged) runs under node: 20 + 19 checks; the report builder (escaping, PNG-only picture, bill of materials): 6 checks. The editor flow (layers, channel
+  suggestion and apply, measurements, calibration and applying its exponent, weakest spots, copy and paste, snap to grid, PNG and HTML downloads, saving channels / heights / measurements)
+  was driven in headless Edge against the real page scripts. That run found a real defect, fixed before packaging and covered by a test: opening a floor saved by an older version counted as 'unsaved changes', so opening another floor asked whether to discard them. The layout schema additions (channels from the planner's lists, heights, measurements) are tested through the real API and, on
+  PostgreSQL, in the sites real-stack stage. It is still a PREDICTION: calibration uses typed-in readings only; nothing was compared with a site survey.
 - alpha.8 (firmware library and upgrades): read-only on the lab AP-325: `upgrade-image ?` (ftp/tftp/http URL), `show image version`, `show upgrade info` (fixtures, README batch 7). NO upgrade was
   run on any real AP: the upgrade path is built from those reads and run against imitation APs. Real-stack run on PostgreSQL with the worker container and the new `fwserver` container (26 checks):
   a 5 MiB image streamed through the real HTTPS server and checked by SHA-256, duplicate and over-limit refusals (413 before any body is read), class mismatch refused, an imitation AP that really
@@ -66,17 +71,17 @@ PASSED
 - go vet ./... for linux/amd64, windows/amd64 and windows/arm64 (Go 1.27.3)
 - go test ./... on linux/amd64: 72 Go test functions, all passing (they verify the application source against its manifest)
 - Windows AMD64 and ARM64 executables rebuilt with Go 1.27.3 (-trimpath -buildvcs=false -s -w -H=windowsgui,
-  main.version=0.1.5.2-alpha.8, main.commit=packaged-prebuilt): PE machine 0x8664 / 0xAA64, GUI subsystem; a second build from the
+  main.version=0.1.5.2-alpha.9, main.commit=packaged-prebuilt): PE machine 0x8664 / 0xAA64, GUI subsystem; a second build from the
   same source is bit-identical; each executable contains the new version string and no trace of the old one
-- application tests (scripts/verify.sh steps, run through an equivalent environment): 790 pytest passed, including
+- application tests (scripts/verify.sh steps, run through an equivalent environment): 813 pytest passed, including
     backups/scheduler/off-host copies, diff, identity parsing against the real AP-325 captures, diagnostics collector against an
     in-process SSH server imitating an Aruba CLI, sites/floor plans API, the heat-map maths (run under node against hand-computed
     values), the security/network-config analysis, live-reading parsers, the help content and search (under node), and static-asset
     and Content-Security-Policy guards; Python compileall; node --check of every browser script; bash -n of every script
 - mutation checks: deliberately broken copies of the scheduler/diff, collector, masking, API permission, RF maths, analysis, parser and
   search code were each caught by at least one test (several gaps found this way were fixed before packaging)
-- headless-browser run of the REAL web GUI scripts with stubbed API data: 55 scenarios (dashboard, backups, diagnostics, sites and
-  floor editor with drawing/scale/save, security, network services and the settings editor, clusters, firmware, guests and clients, help), zero JavaScript errors, no secret value
+- headless-browser run of the REAL web GUI scripts with stubbed API data: 58 scenarios (dashboard, backups, diagnostics, sites and
+  floor editor with drawing/scale/save, security, network services and the settings editor, clusters, firmware, heat map v2, guests and clients, help), zero JavaScript errors, no secret value
   present in any rendered page, viewer role read-only
 - real-stack Docker tests on PostgreSQL with a worker container (derived image = the existing application image with this
   package's application/ and alembic/ copied over it), each upgrading a database that held legacy backups made by the previous code:
@@ -92,13 +97,13 @@ PASSED
       a different host key refused, a new backup labelled and copied off-host
     No traceback in the API or worker logs in the migration, sites, help, diagnostics and live-reading runs. The SFTP run logs exactly
     two, for the two jobs it fails on purpose (wrong password, wrong host key); the worker logs any failed job with its traceback.
-- application source manifest (213 listed files), archive (214 with the manifest) and fingerprints regenerated and verified by the packaging tools
+- application source manifest (219 listed files), archive (220 with the manifest) and fingerprints regenerated and verified by the packaging tools
 - the finished archives were extracted fresh into empty directories and checked: the .tar.gz, the .zip and the source tree are
-  byte-identical (269 files, script permissions kept); the packaging tools report every list, the application archive and both
-  fingerprints as matching; the embedded application archive's 213 manifest entries verify and the full application test suite
-  (790 tests) passes when run from that extraction, which is exactly what the VM builds from
+  byte-identical (275 files, script permissions kept); the packaging tools report every list, the application archive and both
+  fingerprints as matching; the embedded application archive's 219 manifest entries verify and the full application test suite
+  (813 tests) passes when run from that extraction, which is exactly what the VM builds from
 - on a Windows workstation, from the extracted ZIP under a 185-character root (the longest packaged file path was then 258 characters):
-  Verify-Package.ps1 verified 268 files with no unmanifested files. Windows PowerShell 5.1 cannot open a path of 260 characters or
+  Verify-Package.ps1 verified 274 files with no unmanifested files. Windows PowerShell 5.1 cannot open a path of 260 characters or
   more: a first attempt with a longer root failed with "Missing" for files that were present, so extract to a short folder such as
   C:\ArubaManager;
   the launcher's own Get-SourceFingerprint function reproduces the stamped fingerprint for both architectures (so the prebuilt
@@ -106,8 +111,9 @@ PASSED
   Unix-only by design), 0 failed
 
 NOT PERFORMED
-- a live Proxmox install of THIS package (alpha.8); alpha.2 was installed (see above) and the installer logic is unchanged, but this
+- a live Proxmox install of THIS package (alpha.9); alpha.2 was installed (see above) and the installer logic is unchanged, but this
   application has not yet run on a VM against real APs
+- the heat map against a real site survey (calibration was only exercised with synthetic readings)
 - a firmware upgrade on any real AP (never run), the firmware port on a real VM (the installer change is covered by script tests only), and the AP's behaviour while it downloads and reboots
 - settings editing, WPA3 and the new SSID options on anything but the one AP-325 above (no Instant 8 AP, no AP-315, no other AOS 10 release), a cluster MEMBER's output,
   joining/leaving a cluster, SNMP v1/v3 trap hosts and proxy credentials (not offered because not tried)

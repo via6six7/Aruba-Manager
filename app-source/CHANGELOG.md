@@ -1,8 +1,21 @@
 # Changelog
 
-## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.8, 2026-11-22)
+## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.9, 2026-11-22)
 
 The application release number stays 0.1.4.5 because the packaged installer binaries pin it; the package version changes. Migrations `0004_backups`, `0005_diagnostics`, `0006_sites`, `0007_observations`, `0008_factory_setup`, `0009_settings_apply`, `0010_wireless_options` and `0011_firmware` add the schema.
+
+### Changed since v0.1.5.2-alpha.8 (wish-list item: a better heat map, compared with other vendors' tools)
+
+- **Heat map v2** (Sites & Maps; `docs/HEATMAP-COMPARISON.md` has the comparison with Ekahau, Hamina and NetSpot read from their own pages): new layers **signal-to-noise** and **co-channel
+  interference (SINR)**; a **weakest places** marker; a **channel plan suggestion** (checked against an exhaustive search in the tests) applied only on request; **mounting heights** in the
+  distance; **measurements** typed in with a new Measure tool and a **calibration** that fits the path-loss exponent and shows the error before and after; **snap to grid**, **copy and paste**;
+  a **PNG** of the floor and a self-contained **HTML report** (picture, coverage figures, weakest places, access points, bill of materials by model, assumptions, measurements) that prints to PDF.
+- The layout schema gains `channel_24/5/6`, `height_m` per AP and `measurements` per floor (no migration: the layout is stored as JSON); channels are checked against the planner's lists. The
+  heat-map maths was restructured and still passes every earlier hand-computed check unchanged; a plan saved before this release predicts exactly what it did.
+- The report builder escapes every value and embeds only a PNG data URL; nothing is sent to the server except the normal Save.
+- Not built (listed in the comparison document): calibration from the network's own readings (the needed command output has not been captured), a capacity layer, a power suggestion, floor-to-floor
+  loss, PDF/CAD import, rooms from a wall loop.
+- Help: the heat-map and editor guides describe the new layers, channels, calibration, reports and shortcuts.
 
 ### Changed since v0.1.5.2-alpha.7 (wish-list item: AP firmware images, several to choose from, and upgrades)
 

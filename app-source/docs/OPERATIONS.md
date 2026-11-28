@@ -439,6 +439,21 @@ recovery waits for the upgrade's own time limit plus 15 minutes first). After a 
 downloads and reboots is unknown, which is why the first upgrade should be a lab AP you can reach physically, and why the confirmation says so. The tests run the whole flow against an
 imitation AP that really fetches the image from the real firmware server.
 
+## Heat map v2: layers, channels, measurements, reports (alpha.9)
+
+All of this runs in the browser (`rfmodel.js`, `floorplan2.js`, `heatreport.js`); the server stores only what you save: per AP `channel_24/5/6` (from the planner's lists: 2.4 GHz 1/6/11, 5 GHz
+36-48 and 149-165, 6 GHz 1-61 in steps of 4) and `height_m` (0.5-30 m), and up to 300 `measurements` per floor (band, dBm from -100 to -10, a note). A new plan image clears the measurements,
+as it clears walls and APs, because they belong to that image. `GET /api/v1/rf/model` serves the channel lists, the -95 dBm noise floor and the 1 m client height.
+
+* **SNR** is the best signal minus the noise floor. **Interference (SINR)** is the best signal over the noise plus the other APs on the same channel (2.4 GHz: channels less than five apart count
+  partly), and is drawn only for a band on which every AP has a channel; otherwise the layer is blank and the Channels box says why.
+* **Suggest channel plan** weighs every pair of APs by the stronger of the two signals they hear from each other (below -90 dBm counts as not heard), places the most coupled first, then improves
+  one AP at a time. It never changes the plan until Apply; Undo reverts.
+* **Calibrate** fits the exponent n in `measured = A - 10 n log10(d) [+ offset]` over at least three measurements at different distances from their strongest AP. It refuses fewer than three, or all at
+  about the same distance. The exponent is kept within 1.5 to 6. It is a fit to your readings, not a survey.
+* **Downloads**: the PNG is the whole floor (up to 2400 px wide) with the current layer; the HTML report is one self-contained file with an embedded picture, no script and every value escaped.
+* Heights only change a result when you give one; a plan saved before this release predicts exactly what it did.
+
 ## Off-host copies
 
 The appliance's backups live in its own database. If the VM is lost they are lost with it, so

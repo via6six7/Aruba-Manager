@@ -1,4 +1,4 @@
-# Aruba Standalone Manager - package v0.1.5.2-alpha.8 (application release 0.1.4.5)
+# Aruba Standalone Manager - package v0.1.5.2-alpha.9 (application release 0.1.4.5)
 
 Package date: 2026-11-22. Supersedes v0.1.5.2-alpha.1 to -alpha.6. Do not install alpha.1 (its client table showed two bogus clients on an AP with none) or alpha.2 (it could not connect over SSH to any AP on port 22: the approved host key never matched). alpha.3 has that fix but not the factory-setup and AOS 10 write support below. Built on v0.1.5.1-alpha.2 (the web GUI freeze fix), which this package keeps.
 
@@ -16,6 +16,7 @@ Package date: 2026-11-22. Supersedes v0.1.5.2-alpha.1 to -alpha.6. Do not instal
 - **Security, Network Services and Guests & Clients.** Read-only views of authentication, access rules, SNMP, syslog and
   proxy from the latest backup, plus live panels and a client table read from the AP (`show summary`, `show clients`).
 - **Help & CLI guide.** A searchable guide whose every entry is labelled by how well it is verified.
+- Since alpha.8: **Heat map v2** on Sites & Maps: SNR and interference layers, the five weakest places, a channel plan suggestion, access point mounting heights, typed-in measurements with a calibration of the model, snap to grid, copy and paste, and a PNG and an HTML report with a bill of materials. It is still a planning estimate: calibrate it with a few readings and confirm with a survey.
 - Since alpha.7: a **Firmware** page: an image library (upload several, see their class, version and SHA-256), the running and backup version of each AP, and upgrades with a class check, a downgrade warning, a canary and verification. The AP downloads the image from a small new `fwserver` service on this VM (port 8089, one-time token, your AP networks only; the installer opens it). **The upgrade itself has not been run on a real AP yet**: only the commands and readings were checked on one. Do the first on a lab AP.
 - Since alpha.6: **edit settings from Network Services** (NTP, syslog, proxy, SNMP, time zone, banner, AP name, LEDs, Telnet) with preview, one guarded transaction, read-back, rollback, canary-first batches and Undo; **WPA3, Enhanced Open and five more SSID options** in Wireless Profiles; a read-only **Clusters** page; a fix for an SNMP community that backup diffs could show in clear. All syntax was written to and read back from a real AP-325 first. A real AP stores an unknown security mode as an OPEN network, so every change is read back and compared.
 - Since alpha.5: Add site takes the floor plan in the same window; Guests & Clients opens on charts and client cards (the table is one click away); every wireless option explains itself; an SSH action on each AP.

@@ -8,7 +8,9 @@
   <title>Aruba Standalone Manager</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/rfmodel.js" defer></script>
+  <script src="/heatreport.js" defer></script>
   <script src="/floorplan.js" defer></script>
+  <script src="/floorplan2.js" defer></script>
   <script src="/clientviz.js" defer></script>
   <script src="/settingseditor.js" defer></script>
   <script src="/netservices.js" defer></script>
@@ -145,8 +147,11 @@
                     <button type="button" class="tool" data-tool="wall" title="Click to start, click to continue, double-click or Enter to finish. Hold Shift for straight lines.">Wall</button>
                     <button type="button" class="tool" data-tool="zone" title="Click corners, double-click or Enter to close">RF zone</button>
                     <button type="button" class="tool" data-tool="ap" title="Click to place an access point">Access point</button>
+                    <button type="button" class="tool" data-tool="measure" title="Click where you measured a signal and type what your phone or laptop showed">Measure</button>
                   </div>
                   <label class="inline">Wall material<select id="fp-material"></select></label>
+                  <label class="inline"><input id="fp-snap" type="checkbox"> Snap to grid</label><select id="fp-grid" aria-label="Grid size"><option value="0.5">0.5 m</option><option value="1" selected>1 m</option><option value="2">2 m</option></select>
+                  <div class="fp-zoom"><button id="fp-copy" type="button" class="secondary" title="Copy the selected item (Ctrl+C)">Copy</button><button id="fp-paste" type="button" class="secondary" title="Paste a copy next to it (Ctrl+V)">Paste</button></div>
                   <div class="fp-zoom"><button id="fp-zoom-out" type="button" class="secondary" aria-label="Zoom out">−</button><button id="fp-zoom-fit" type="button" class="secondary">Fit</button><button id="fp-zoom-in" type="button" class="secondary" aria-label="Zoom in">+</button></div>
                   <div class="fp-save"><button id="fp-undo" type="button" class="secondary">Undo</button><button id="fp-revert" type="button" class="secondary">Revert</button><button id="fp-save" type="button" class="primary">Save layout</button></div>
                 </div>
@@ -158,7 +163,7 @@
                   <aside class="fp-side">
                     <section class="fp-box"><h3>Heat map</h3>
                       <label class="check-row"><input id="fp-heat-on" type="checkbox" checked><span>Show predicted heat map</span></label>
-                      <label>Show<select id="fp-layer"><option value="signal">Signal strength</option><option value="coverage">Meets target (pass / fail)</option><option value="overlap">APs in range (overlap)</option></select></label>
+                      <label>Show<select id="fp-layer"><option value="signal">Signal strength</option><option value="coverage">Meets target (pass / fail)</option><option value="overlap">APs in range (overlap)</option><option value="snr">Signal-to-noise (SNR)</option><option value="sinr">Interference (co-channel SINR)</option></select></label>
                       <label>Band<select id="fp-band"><option value="any">Best of all bands</option><option value="24">2.4 GHz</option><option value="5">5 GHz</option><option value="6">6 GHz</option></select></label>
                       <label>Target signal (dBm)<input id="fp-target" type="number" min="-100" max="-30" step="1" value="-67"></label>
                       <label>Overlap threshold (dBm)<input id="fp-overlap" type="number" min="-100" max="-30" step="1" value="-70"></label>
@@ -169,6 +174,25 @@
                     </section>
                     <section class="fp-box"><h3>Selected</h3><div id="fp-inspector"></div></section>
                     <section class="fp-box"><h3>Coverage report</h3><div id="fp-report"></div></section>
+                    <section class="fp-box"><h3>Channels</h3>
+                      <p class="muted">Give each radio a channel, or ask for a suggestion. The interference layer needs a channel on every access point of a band.</p>
+                      <label>Band<select id="fp-ch-band"><option value="5">5 GHz</option><option value="24">2.4 GHz</option><option value="6">6 GHz</option></select></label>
+                      <div id="fp-channels"></div>
+                      <div class="fp-btnrow"><button id="fp-ch-suggest" type="button" class="secondary">Suggest channel plan</button><button id="fp-ch-apply" type="button" class="primary hidden">Apply</button></div>
+                      <p id="fp-ch-note" class="muted"></p>
+                    </section>
+                    <section class="fp-box"><h3>Measurements</h3>
+                      <p class="muted">Record a few real readings with the Measure tool, then Calibrate: the model's path-loss exponent is fitted to them.</p>
+                      <label class="check-row"><input id="fp-weak-on" type="checkbox"><span>Mark the five weakest places</span></label>
+                      <div id="fp-meas"></div>
+                      <label class="check-row"><input id="fp-cal-offset" type="checkbox"><span>Also fit a constant offset (for example your device's antenna)</span></label>
+                      <div class="fp-btnrow"><button id="fp-calibrate" type="button" class="secondary" disabled>Calibrate</button><button id="fp-cal-apply" type="button" class="primary hidden">Use this exponent</button></div>
+                      <p id="fp-cal-note" class="muted"></p>
+                    </section>
+                    <section class="fp-box"><h3>Report</h3>
+                      <div class="fp-btnrow"><button id="fp-export-png" type="button" class="secondary">Download picture (PNG)</button><button id="fp-export-report" type="button" class="secondary">Download report (HTML)</button></div>
+                      <p class="muted">The report has the picture, the coverage figures, the access points, a bill of materials, the assumptions and your measurements. Open it in a browser; Print gives a PDF.</p>
+                    </section>
                     <p id="fp-notice" class="fine-print"></p>
                   </aside>
                 </div>
@@ -358,6 +382,17 @@
       <div class="callout"><strong>Target restriction</strong><span>Literal addresses only. The backend enforces the AP_ALLOWED_CIDRS allowlist.</span></div>
       <p id="add-ap-error" class="form-error" role="alert"></p>
       <div class="dialog-actions"><button type="button" class="secondary" data-close="add-ap">Cancel</button><button type="submit" class="primary">Probe identity</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="meas-dialog">
+    <form id="meas-form" class="dialog-card">
+      <div class="dialog-heading"><div><p class="eyebrow">Measurement</p><h2>What did you measure here?</h2></div><button type="button" class="icon-button" data-close="meas" aria-label="Close">×</button></div>
+      <label>Band<select id="meas-band"><option value="24">2.4 GHz</option><option value="5" selected>5 GHz</option><option value="6">6 GHz</option></select><small class="hint">The band of the network you measured.</small></label>
+      <label>Signal (dBm)<input id="meas-dbm" type="number" min="-100" max="-10" step="1" required placeholder="-62"><small class="hint">As a negative number. The strongest access point's signal where you stood, from a phone or laptop Wi-Fi tool (not a speed test).</small></label>
+      <label>Note<input id="meas-note" maxlength="80" placeholder="optional: by the window, corridor end"><small class="hint">Shown in the list and the report.</small></label>
+      <p id="meas-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="meas">Cancel</button><button type="submit" class="primary">Add measurement</button></div>
     </form>
   </dialog>
 

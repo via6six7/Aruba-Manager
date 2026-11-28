@@ -32,6 +32,15 @@ MATERIALS: dict[str, dict[str, Any]] = {
     "metal": {"label": "Metal door / elevator / shaft", "loss": {"24": 15.0, "5": 20.0, "6": 25.0}},
 }
 DEFAULT_EIRP_DBM = {"24": 18.0, "5": 21.0, "6": 21.0}
+# Channel numbers the planner offers per band (20 MHz channels; 5 GHz without the DFS ranges; a subset of 6 GHz). One list, served to the page.
+CHANNELS = {
+    "24": [1, 6, 11],
+    "5": [36, 40, 44, 48, 149, 153, 157, 161, 165],
+    "6": [1, 5, 9, 13, 17, 21, 25, 29, 33, 37, 41, 45, 49, 53, 57, 61],
+}
+NOISE_DBM = {"24": -95.0, "5": -95.0, "6": -95.0}      # planning assumption for a 20 MHz channel
+CLIENT_HEIGHT_M = 1.0
+MAX_MEASUREMENTS = 300
 DEFAULT_EXPONENT = 3.0
 DEFAULT_TARGET_DBM = -67.0
 DEFAULT_OVERLAP_DBM = -70.0
@@ -45,11 +54,15 @@ def rf_model() -> dict[str, Any]:
         "bands": [{"key": key, "label": BAND_LABELS[key], "freq_mhz": BAND_FREQ_MHZ[key], "default_eirp_dbm": DEFAULT_EIRP_DBM[key]} for key in BANDS],
         "materials": [{"key": key, "label": spec["label"], "loss_db": dict(spec["loss"])} for key, spec in MATERIALS.items()],
         "defaults": {"exponent": DEFAULT_EXPONENT, "target_dbm": DEFAULT_TARGET_DBM, "overlap_dbm": DEFAULT_OVERLAP_DBM},
-        "limits": {"walls": MAX_WALLS, "aps": MAX_APS, "zones": MAX_ZONES, "zone_points": MAX_ZONE_POINTS},
+        "limits": {"walls": MAX_WALLS, "aps": MAX_APS, "zones": MAX_ZONES, "zone_points": MAX_ZONE_POINTS, "measurements": MAX_MEASUREMENTS},
+        "channels": {band: list(values) for band, values in CHANNELS.items()},
+        "noise_dbm": dict(NOISE_DBM),
+        "client_height_m": CLIENT_HEIGHT_M,
         "notice": (
             "Planning estimate only: free-space loss at 1 m plus a log-distance falloff and a typical loss per wall. "
-            "It ignores furniture, people, ceilings and floors, interference and noise, and AP antenna patterns. "
-            "Treat it as a design comparison and confirm with a survey."
+            "SNR assumes a fixed noise floor, and interference counts only access points that were given a channel. "
+            "It ignores furniture, people, ceilings and floors between storeys, and AP antenna patterns. "
+            "Treat it as a design comparison, calibrate it with a few measurements, and confirm with a survey."
         ),
     }
 

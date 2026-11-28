@@ -1718,7 +1718,7 @@ def upload_floor_plan(
     floor.plan_image, floor.plan_mime, floor.plan_width, floor.plan_height = data, mime, width, height
     floor.plan_size, floor.plan_sha256, floor.plan_updated_at = len(data), fp.plan_digest(data), datetime.now(timezone.utc)
     if reset:
-        floor.layout = {"params": dict((floor.layout or {}).get("params") or {"exponent": fp.DEFAULT_EXPONENT}), "walls": [], "aps": [], "zones": []}
+        floor.layout = {"params": dict((floor.layout or {}).get("params") or {"exponent": fp.DEFAULT_EXPONENT}), "walls": [], "aps": [], "zones": [], "measurements": []}
         floor.scale_px_per_m = None
     floor.revision += 1
     record_event(db, action="floor.plan.uploaded", actor_user_id=auth.user.id, object_type="floor", object_id=floor.id,
@@ -1735,7 +1735,7 @@ def delete_floor_plan(floor_id: str, auth: AuthContext = Depends(require_admin_c
     walls, aps, zones = _layout_counts(floor)
     floor.plan_image = floor.plan_mime = floor.plan_sha256 = floor.plan_updated_at = None
     floor.plan_width = floor.plan_height = floor.plan_size = floor.scale_px_per_m = None
-    floor.layout = {"params": dict((floor.layout or {}).get("params") or {"exponent": fp.DEFAULT_EXPONENT}), "walls": [], "aps": [], "zones": []}
+    floor.layout = {"params": dict((floor.layout or {}).get("params") or {"exponent": fp.DEFAULT_EXPONENT}), "walls": [], "aps": [], "zones": [], "measurements": []}
     floor.revision += 1
     record_event(db, action="floor.plan.deleted", actor_user_id=auth.user.id, object_type="floor", object_id=floor.id,
                  details={"walls": walls, "aps": aps, "zones": zones})

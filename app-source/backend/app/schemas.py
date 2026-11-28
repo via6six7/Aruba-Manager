@@ -837,8 +837,39 @@ class PlacedApIn(BaseModel):
     on_24: bool = True
     on_5: bool = True
     on_6: bool = False
+    # Heat map v2: the channel each radio is planned to use (None = not planned yet) and the mounting height in metres (None = not stated).
+    channel_24: int | None = None
+    channel_5: int | None = None
+    channel_6: int | None = None
+    height_m: float | None = Field(default=None, ge=0.5, le=30, allow_inf_nan=False)
 
     _label = field_validator("label")(_clean_name)
+
+    @model_validator(mode="after")
+    def _channels(self):
+        from app.services.floorplans import CHANNELS
+
+        for band in ("24", "5", "6"):
+            value = getattr(self, f"channel_{band}")
+            if value is not None and value not in CHANNELS[band]:
+                raise ValueError(f"channel {value} is not one of the {band.replace('24', '2.4')} GHz channels this planner offers: {', '.join(str(c) for c in CHANNELS[band])}")
+        return self
+
+
+class MeasurementIn(BaseModel):
+    """A signal strength someone measured at one place on the plan (with a phone or a laptop): calibration compares the model with these."""
+
+    id: str = _ID
+    x: float = _COORD
+    y: float = _COORD
+    band: Literal["24", "5", "6"]
+    dbm: float = Field(ge=-100, le=-10, allow_inf_nan=False)
+    note: str | None = Field(default=None, max_length=80)
+
+    @field_validator("note")
+    @classmethod
+    def _note(cls, value):
+        return None if value is None or not value.strip() else _clean_name(value)
 
 
 class ZoneIn(BaseModel):
@@ -870,6 +901,7 @@ class LayoutSave(BaseModel):
     walls: list[WallIn] = Field(default_factory=list, max_length=3000)
     aps: list[PlacedApIn] = Field(default_factory=list, max_length=200)
     zones: list[ZoneIn] = Field(default_factory=list, max_length=100)
+    measurements: list[MeasurementIn] = Field(default_factory=list, max_length=300)
 
 
 class ScaleSet(BaseModel):

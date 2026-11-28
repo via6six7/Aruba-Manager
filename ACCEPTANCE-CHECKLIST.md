@@ -166,7 +166,7 @@
 - [ ] The first full deployment reaches `/readyz` and presents the generated application credentials.
 - [ ] Record total elapsed time, VM CPU/RAM, Proxmox storage type, and WAN throughput for Beta sizing.
 
-## v0.1.5.2-alpha.8 feature acceptance (manual, on a real VM with a real AP)
+## v0.1.5.2-alpha.9 feature acceptance (manual, on a real VM with a real AP)
 
 Run these after the install reaches `/readyz` and the GUI loads. Everything below was tested against fixtures, imitation CLI
 servers and a real PostgreSQL stack, but not against a real access point except where a real capture was used.
@@ -198,5 +198,10 @@ servers and a real PostgreSQL stack, but not against a real access point except 
 - [ ] Firmware: confirm the AP reports the new version in `show image version` afterwards, that its other partition holds the old one, and that nothing was changed in its configuration (compare the pre-upgrade and post-upgrade backups on the Backups page).
 - [ ] Firmware: try an image for another class (it must be refused with both classes named) and the version the AP already runs (refused).
 - [ ] Firmware: from a machine that is not on an AP network, open http://<VM>:8089/ and confirm it does not answer (the port is open to the AP networks only); from an AP network `/healthz` answers `ok` and every other path is 404.
+- [ ] Heat map v2: open a floor saved by an earlier version and confirm it opens as "saved" (not "unsaved changes"), then open another floor and confirm you are not asked to discard anything.
+- [ ] Heat map v2: set an AP's mounting height and channels in the inspector, switch Show to "Signal-to-noise (SNR)" and then "Interference (co-channel SINR)"; confirm the legend changes and that SINR needs a channel on every AP of the band.
+- [ ] Heat map v2: on Channels, press Suggest with two or more APs on a band, read the text, press Apply, then Undo; confirm Undo restores the channels and that nothing reaches an AP (this only edits the plan).
+- [ ] Heat map v2: choose the Measure tool, click at least three places where you can read the real signal (phone or laptop at different distances from one AP), type the readings, press Calibrate and compare the error with what you see; apply the exponent, Save, reload, and confirm the readings and the exponent were kept.
+- [ ] Heat map v2: turn on Weakest places, confirm five numbered rings appear, and download the PNG and the HTML report; open the report in a browser, check the figures against the screen, and print it to PDF.
 - [ ] Record anything that looked wrong, with the page, the AP model and firmware.
 

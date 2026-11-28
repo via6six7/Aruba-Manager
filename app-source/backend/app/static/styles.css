@@ -498,3 +498,10 @@ td small.nc-raw-word { display: block; color: var(--muted); font-family: ui-mono
 .fw-note { padding: 0 1.15rem; margin: 0; }
 #fw-upload-panel .form-error { padding: 0 1.15rem .8rem; margin: 0; }
 .ok-text { color: #7bd8a6; }
+
+/* Heat map v2 */
+.fp-btnrow { display: flex; flex-wrap: wrap; gap: .5rem; margin: .4rem 0; }
+.fp-ch-row { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: .5rem; margin: .2rem 0; font-size: .8rem; }
+.fp-meas-row { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: .78rem; padding: .2rem 0; border-bottom: 1px solid #1c3048; }
+.fp-meas-row .small { padding: .15rem .5rem; font-size: .7rem; }
+#fp-toolbar .inline { display: inline-flex; align-items: center; gap: .35rem; }

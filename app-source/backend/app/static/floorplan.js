@@ -19,6 +19,7 @@ const FP_HINTS = {
   wall: 'Click to start a wall, click again to continue, double-click or press Enter to finish, Esc to stop. Hold Shift for straight lines. Ends snap to nearby wall ends.',
   zone: 'Click the corners of an RF zone; double-click, press Enter or click the first corner to close it. Zones set the signal you expect in an area.',
   ap: 'Click the plan to place an access point. Link it to an inventory AP in the panel on the right, or leave it as a planned AP.',
+  measure: 'Click where you measured a signal (with a phone or laptop), then type what it showed. Three or more readings at different distances let you calibrate the model.',
 };
 
 function fpId(prefix) { return prefix + Math.random().toString(36).slice(2, 10); }
@@ -221,6 +222,8 @@ async function openFloor(id, keepEdits = false) {
   fp.floor = floor;
   fp.work = JSON.parse(JSON.stringify(floor.layout));
   fp.work.params = fp.work.params || { exponent: 3 };
+  // Defaults that older saved layouts lack are filled in BEFORE the baseline is taken, or merely opening a floor would count as an unsaved change.
+  fp.work.measurements = fp.work.measurements || [];
   fp.base = JSON.stringify(fp.work);
   fp.undo = [];
   fp.sel = null;
@@ -235,6 +238,7 @@ async function openFloor(id, keepEdits = false) {
   $('#fp-exponent').value = fp.work.params.exponent;
   fpSetTool('select');
   fpUpdateChrome();
+  fpV2Open();
   if (floor.has_plan) {
     const img = new Image();
     img.onload = () => { fp.img = img; if (!same) fpFit(); fpScheduleHeat(); fpRender(); };
@@ -317,6 +321,7 @@ function fpHeatInputs() {
     width: f.plan_width, height: f.plan_height, pxPerM: f.scale_px_per_m, walls: fp.work.walls,
     aps: fp.work.aps, exponent: fp.work.params.exponent, freqMHz: fpFreq(), materialLoss: fpMaterialLoss,
     overlapDbm: Number($('#fp-overlap').value) || fp.model.defaults.overlap_dbm,
+    noise: fp.model.noise_dbm, clientHeightM: fp.model.client_height_m,
   };
 }
 
@@ -343,7 +348,7 @@ function fpComputeHeat() {
     fpRender();
     return;
   }
-  const signature = JSON.stringify([input.width, input.height, input.pxPerM, input.walls, input.aps, input.exponent, input.overlapDbm]);
+  const signature = JSON.stringify([input.width, input.height, input.pxPerM, input.walls, input.aps, input.exponent, input.overlapDbm, input.noise, input.clientHeightM]);
   if (signature !== fp.heatSig) {
     const started = performance.now();
     fp.heat = RFModel.computeHeat(input);
@@ -361,6 +366,7 @@ function fpRenderStatsAndHeat() {
   const band = $('#fp-band').value;
   if (fp.heat) fp.stats = RFModel.zoneStats(fp.heat, fp.work.zones, target, band);
   fpRenderReport();
+  fpV2Refresh();
   fpRender();
 }
 
@@ -417,34 +423,35 @@ function fpRenderReport() {
 function fpDrawLegend() {
   const canvas = $('#fp-legend');
   const ctx = canvas.getContext('2d');
+  const ratio = ['snr', 'sinr'].includes($('#fp-layer').value);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = '#06111e';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   for (let x = 0; x < canvas.width; x += 1) {
-    const dbm = -95 + (50 * x) / canvas.width;
-    const [r, g, b] = RFModel.rampRGBA(dbm);
+    const [r, g, b] = ratio ? RFModel.snrRGBA((40 * x) / canvas.width) : RFModel.rampRGBA(-95 + (50 * x) / canvas.width);
     ctx.fillStyle = `rgb(${r},${g},${b})`;
     ctx.fillRect(x, 0, 1, 18);
   }
   ctx.fillStyle = '#b3c2d1';
   ctx.font = '10px sans-serif';
-  [-90, -80, -70, -60, -50].forEach((dbm) => {
-    const x = ((dbm + 95) / 50) * canvas.width;
+  (ratio ? [0, 10, 20, 30, 40] : [-90, -80, -70, -60, -50]).forEach((v) => {
+    const x = ratio ? (v / 40) * canvas.width : ((v + 95) / 50) * canvas.width;
     ctx.fillRect(x, 18, 1, 4);
-    ctx.fillText(String(dbm), x - 8, 32);
+    ctx.fillText(ratio ? `${v} dB` : String(v), x - 8, 32);
   });
 }
 
 /* ------------------------------------------------------------------ drawing */
 
-function fpRender() {
-  const canvas = fpCanvas();
+function fpRender(target) {
+  const canvas = target || fpCanvas();
   if (!canvas || !fp.floor) return;
   const ctx = canvas.getContext('2d');
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#06111e';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const { zoom, x, y } = fp.view;
+  // For a picture of the whole floor (target given) the view is the plan at the target's size and nothing is shown as selected.
+  const { zoom, x, y } = target ? { zoom: canvas.width / fp.floor.plan_width, x: 0, y: 0 } : fp.view;
   ctx.setTransform(zoom, 0, 0, zoom, x, y);
   const f = fp.floor;
   if (fp.img) {
@@ -468,7 +475,7 @@ function fpRender() {
     ctx.restore();
   }
   const px = 1 / zoom;                       // one screen pixel in plan units
-  const selected = (type, id) => fp.sel && fp.sel.type === type && fp.sel.id === id;
+  const selected = (type, id) => !target && fp.sel && fp.sel.type === type && fp.sel.id === id;
   fp.work.zones.forEach((z) => {
     ctx.beginPath();
     z.points.forEach(([a, b], i) => (i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)));
@@ -509,7 +516,8 @@ function fpRender() {
     ctx.font = `bold ${12 * px}px sans-serif`;
     ctx.fillText(a.label, a.x + 13 * px, a.y + 4 * px);
   });
-  const d = fp.drawing;
+  fpDrawOverlays(ctx, px);
+  const d = target ? null : fp.drawing;
   if (d && fp.cursor) {
     ctx.lineWidth = 2 * px;
     ctx.strokeStyle = '#f0c45f';
@@ -544,6 +552,7 @@ function fpTouch({ heat = true } = {}) {
   fpUpdateChrome();
   if (heat) fpScheduleHeat(); else fpRenderStatsAndHeat();
   fpRenderInspector();
+  fpV2Refresh();
   fpRender();
 }
 
@@ -578,7 +587,7 @@ function segDist(px, py, ax, ay, bx, by) {
 }
 
 function fpSnap(p, shift, anchor) {
-  let out = { ...p };
+  let out = { ...fpGridSnap(p) };
   const reach = 9 / fp.view.zoom;
   let best = null;
   fp.work.walls.forEach((w) => [[w.x1, w.y1], [w.x2, w.y2]].forEach(([x, y]) => {
@@ -649,6 +658,7 @@ function fpPointerDown(event) {
     return;
   }
   if (!editable) return;
+  if (fp.tool === 'measure') { fpMeasureAt(p); return; }
   if (fp.tool === 'wall') {
     const point = fpSnap(p, event.shiftKey, fp.drawing && fp.drawing.last);
     if (!fp.drawing) { fp.drawing = { kind: 'wall', last: point, count: 0 }; fpRender(); return; }
@@ -666,8 +676,9 @@ function fpPointerDown(event) {
   if (fp.tool === 'zone') {
     const d = fp.drawing || (fp.drawing = { kind: 'zone', pts: [] });
     const first = d.pts[0];
+    const zp = fpGridSnap(p);
     if (first && d.pts.length >= 3 && Math.hypot(first.x - p.x, first.y - p.y) <= 12 / fp.view.zoom) { fpFinishZone(); return; }
-    d.pts.push(p);
+    d.pts.push(zp);
     fpRender();
     return;
   }
@@ -687,9 +698,10 @@ function fpPointerDown(event) {
   }
   if (fp.tool === 'ap') {
     fpPush();
+    const q = fpGridSnap(p);
     const n = fp.work.aps.length + 1;
     const eirp = Object.fromEntries(fp.model.bands.map((b) => [`eirp_${b.key}`, b.default_eirp_dbm]));
-    const ap = { id: fpId('a'), label: `AP ${n}`, x: p.x, y: p.y, access_point_id: null, ...eirp, on_24: true, on_5: true, on_6: false };
+    const ap = { id: fpId('a'), label: `AP ${n}`, x: q.x, y: q.y, access_point_id: null, ...eirp, on_24: true, on_5: true, on_6: false, channel_24: null, channel_5: null, channel_6: null, height_m: null };
     fp.work.aps.push(ap);
     fp.sel = { type: 'ap', id: ap.id };
     fpTouch();
@@ -846,6 +858,7 @@ function fpRenderInspector() {
     note.className = 'muted';
     note.textContent = 'EIRP is transmit power plus antenna gain as you assume it; it is not read from the AP.';
     box.append(note);
+    fpInspectorExtras(box, item, edit);
   }
   if (fpEditable()) {
     const del = document.createElement('button');
@@ -1096,4 +1109,5 @@ function wireSites() {
     fpTouch();
   });
   fpDrawLegend();
+  wireFloorplan2();
 }

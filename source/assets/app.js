@@ -27,7 +27,7 @@ function renderFatal(error){
   const title=document.createElement('h1');title.textContent='Installer interface validation failed';title.style.cssText='margin:0 0 12px;color:#ff8b6d;font-size:28px';
   const body=document.createElement('p');body.textContent=message;
   const help=document.createElement('p');help.textContent='Close this window, remove the extracted installer folder, and extract a fresh verified package. No Proxmox changes were made by this interface error.';help.style.opacity='.82';
-  const detail=document.createElement('code');detail.textContent='Release: v0.1.5.2-alpha.8';detail.style.cssText='display:block;margin-top:18px;padding:12px;background:#0e1013;border-radius:8px';
+  const detail=document.createElement('code');detail.textContent='Release: v0.1.5.2-alpha.9';detail.style.cssText='display:block;margin-top:18px;padding:12px;background:#0e1013;border-radius:8px';
   wrapper.append(title,body,help,detail);document.body.replaceChildren(wrapper);
 }
 function assertUIContract(){

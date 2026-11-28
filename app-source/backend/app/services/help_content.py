@@ -23,7 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-CONTENT_VERSION = "2026.11.22.3"
+CONTENT_VERSION = "2026.11.22.4"
 
 LEVELS = [
     {"key": "observed", "label": "Seen on your AP", "meaning": "Output of this command was captured from a real access point in this project. This is the strongest evidence available; it still covers only the models and firmware listed."},
@@ -146,17 +146,22 @@ _GUIDES = [
        "Draw walls (choose the material first), place access points (planned, or linked to an inventory AP), draw RF zones, then Save layout. If someone else saved first you are told and nothing is overwritten.",
        "Replacing a plan with a different-sized image asks before discarding what was drawn."],
       category="Sites & heat maps", verification="manager", tags=["floor plan", "blueprint", "campus", "building", "scale", "upload"], related=["g-editor", "g-heatmap", "t-plan-upload"], app_link=link("sites", "Open Sites & Maps")),
-    E("g-editor", "guide", "Floor editor: tools and keyboard", "Select, Set scale, Wall, RF zone, Access point; plus zoom, pan and undo.",
+    E("g-editor", "guide", "Floor editor: tools and keyboard", "Select, Set scale, Wall, RF zone, Access point and Measure; plus snap to grid, copy and paste, zoom, pan and undo.",
       ["Select: click an item; drag an AP, a wall end or a zone corner; Delete removes the selection.",
        "Wall: click, click, double-click or Enter to finish, Esc to stop; hold Shift for straight lines; ends snap to nearby wall ends. Zone: click corners and double-click, press Enter, or click the first corner to close.",
        "Pan by dragging empty space (or hold Space, or use the middle button); zoom with the wheel or the buttons; Fit resets. Ctrl+Z undoes. Leaving with unsaved edits asks first.",
-       "An RF zone is a named polygon. A coverage zone has its own target signal (dBm) and band; an excluded zone (a car park, a plant room) is left out of the overall figure."],
+       "An RF zone is a named polygon. A coverage zone has its own target signal (dBm) and band; an excluded zone (a car park, a plant room) is left out of the overall figure.",
+       "Snap to grid rounds new points and access points to the chosen grid (0.5, 1 or 2 m, needs the scale). Copy and Paste (or Ctrl+C and Ctrl+V) duplicate the selected access point, wall or zone a little to the side; a copied AP is not linked to the inventory AP of the original. Measure records a real signal reading at the clicked point."],
       category="Sites & heat maps", verification="manager", tags=["shortcuts", "wall", "zone", "rf zone", "undo", "keyboard", "zoom"], related=["g-sites", "g-heatmap"], app_link=link("sites", "Open Sites & Maps")),
     E("g-heatmap", "guide", "How the heat map is calculated, and how far to trust it", "A planning estimate from wall losses and distance; not measured from your APs.",
       ["Signal at a point = the AP's EIRP, minus free-space loss at 1 m for the band, minus 10 x exponent x log10(distance in metres), minus a loss for each wall the straight line from the AP crosses.",
        "Default exponent is 3.0 (an office). Wall losses are typical planning values per band (for example drywall 3/4/5 dB, concrete 12/15/18 dB at 2.4/5/6 GHz). They are rules of thumb, not measurements and not HPE data. Both can be changed per floor and per wall.",
-       "EIRP (transmit power plus antenna gain) is your assumption; it is not read from the AP. Furniture, people, floors between levels, reflections, interference, noise and antenna patterns are ignored.",
-       "Layers: signal strength, meets-target (pass/fail), and APs in range (overlap). Use it to compare layouts and find obvious holes, then confirm with a survey. To calibrate, measure a few points on site and adjust the exponent until the map matches."],
+       "EIRP (transmit power plus antenna gain) is your assumption; it is not read from the AP. Furniture, people, floors between levels, reflections and antenna patterns are ignored.",
+       "Layers: signal strength, meets-target (pass/fail), APs in range (overlap), signal-to-noise (SNR, against an assumed noise floor of -95 dBm) and interference (SINR: the best signal over the noise plus the other access points on the same or an overlapping channel, drawn only for a band where every AP has a channel). An access point's mounting height, when you give one, adds the vertical part of the distance (the client is assumed 1 m up).",
+       "Channels: set each radio's channel in the Channels box or the AP's panel, or press Suggest channel plan: it gives the access points that hear each other most strongly channels that do not collide (5 GHz without the DFS channels; 2.4 GHz only 1, 6 and 11, with partial overlap counted), reports how much modelled interference it removes, and applies only when you press Apply. Checked against an exhaustive search on small cases in the tests.",
+       "Measurements and calibration: with the Measure tool record real readings (a negative dBm from a phone or laptop tool, not a speed test). Three or more at different distances let Calibrate fit the path-loss exponent (optionally plus a constant offset for your device) and say how much closer the model gets; it never changes the plan until you press Use this exponent. The readings are shown on the plan with the model's error.",
+       "Report: Download picture saves the whole floor as a PNG; Download report makes one HTML file (the picture, coverage figures, weakest places, access points, a bill of materials by model, assumptions and measurements; no script) that opens in any browser and prints to PDF. Everything is generated in your browser; nothing is sent anywhere.",
+       "Use it to compare layouts and find obvious holes, then confirm with a survey: a calibrated prediction is still a prediction."],
       category="Sites & heat maps", verification="manager", tags=["heat map", "coverage", "rssi", "dbm", "wall loss", "exponent", "accuracy", "survey"], related=["t-heatmap", "g-editor"], app_link=link("sites", "Open Sites & Maps"),
       warning="Unvalidated against a real site survey."),
     E("g-security-pages", "guide", "Security and Network Services pages", "Read-only views of authentication, access rules, SNMP, logging and proxy, built from the latest backup.",

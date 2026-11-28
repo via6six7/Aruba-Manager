@@ -295,6 +295,17 @@ def test_layout_round_trip_and_revision_guard(admin):
         (lambda b: b["zones"][0].update(kind="vip"), 422),
         (lambda b: b["zones"][0].update(min_rssi=-20), 422),
         (lambda b: b["params"].update(exponent=0.5), 422),
+        (lambda b: b["aps"][0].update(channel_5=37), 422),                                  # not a channel this planner offers
+        (lambda b: b["aps"][0].update(channel_24=2), 422),                                  # only 1, 6 and 11
+        (lambda b: b["aps"][0].update(channel_6=2), 422),
+        (lambda b: b["aps"][0].update(height_m=0.1), 422),
+        (lambda b: b["aps"][0].update(height_m=99), 422),
+        (lambda b: b.update(measurements=[{"id": "m1", "x": 10, "y": 10, "band": "7", "dbm": -60}]), 422),
+        (lambda b: b.update(measurements=[{"id": "m1", "x": 10, "y": 10, "band": "5", "dbm": 5}]), 422),     # a received signal is negative
+        (lambda b: b.update(measurements=[{"id": "m1", "x": 10, "y": 10, "band": "5", "dbm": -200}]), 422),
+        (lambda b: b.update(measurements=[{"id": "m1", "x": 99999, "y": 10, "band": "5", "dbm": -60}]), 422),
+        (lambda b: b.update(measurements=[{"id": "m1", "x": 10, "y": 10, "band": "5", "dbm": -60, "note": "x" * 81}]), 422),
+        (lambda b: b.update(measurements=[{"id": "m%d" % i, "x": 10, "y": 10, "band": "5", "dbm": -60} for i in range(301)]), 422),
         (lambda b: b["walls"][0].update(id="has space"), 422),
         (lambda b: b["walls"].extend({"id": f"w{i}", "x1": 1, "y1": 1, "x2": 50, "y2": 50 + i % 5, "material": "glass"} for i in range(2, 3003)), 422),
     ],
@@ -347,3 +358,21 @@ def test_rf_model_endpoint_matches_the_service_constants(admin):
     order = [next(m for m in model["materials"] if m["key"] == key)["loss_db"]["5"] for key in ("glass", "drywall", "wood", "brick", "concrete", "metal")]
     assert order == sorted(order)
     assert model["limits"]["walls"] == 3000 and "Planning estimate only" in model["notice"]
+
+
+def test_channels_heights_and_measurements_are_stored_and_reset_with_the_plan(admin):
+    client, csrf = admin
+    _, _, floor_id = build(client, csrf, size=(800, 600))
+    rev = client.get(f"/api/v1/floors/{floor_id}").json()["revision"]
+    ap = dict(AP, channel_24=6, channel_5=149, channel_6=None, height_m=3.2)
+    measurements = [{"id": "m1", "x": 120, "y": 80, "band": "5", "dbm": -58.5, "note": "by the window"}, {"id": "m2", "x": 400, "y": 300, "band": "24", "dbm": -71}]
+    saved = client.put(f"/api/v1/floors/{floor_id}/layout", headers=csrf, json=layout(rev, aps=[ap], measurements=measurements))
+    assert saved.status_code == 200, saved.text
+    stored = client.get(f"/api/v1/floors/{floor_id}").json()["layout"]
+    assert (stored["aps"][0]["channel_24"], stored["aps"][0]["channel_5"], stored["aps"][0]["channel_6"], stored["aps"][0]["height_m"]) == (6, 149, None, 3.2)
+    assert [m["dbm"] for m in stored["measurements"]] == [-58.5, -71] and stored["measurements"][0]["note"] == "by the window" and stored["measurements"][1]["note"] is None
+    model = client.get("/api/v1/rf/model").json()
+    assert model["channels"]["24"] == [1, 6, 11] and 36 in model["channels"]["5"] and model["noise_dbm"]["5"] == -95 and model["client_height_m"] == 1.0 and model["limits"]["measurements"] == 300
+    assert "interference" in model["notice"]
+    assert client.delete(f"/api/v1/floors/{floor_id}/plan", headers=csrf).status_code == 204
+    assert client.get(f"/api/v1/floors/{floor_id}").json()["layout"]["measurements"] == []            # the measurements belong to that image
