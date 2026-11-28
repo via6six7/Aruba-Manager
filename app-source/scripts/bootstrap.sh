@@ -33,14 +33,6 @@ print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('='))
 PY
 )"
 
-# Optional corporate CA used only while building the application image behind a
-# TLS-inspecting proxy (BuildKit secret "build_ca"). Compose requires the file to
-# exist; an empty file means "no extra CA".
-if [[ ! -e secrets/build_ca.pem ]]; then
-  : > secrets/build_ca.pem
-  chmod 600 secrets/build_ca.pem
-fi
-
 created_env=false
 if [[ ! -f .env ]]; then
   cp .env.example .env
@@ -84,24 +76,12 @@ if [[ ! -s secrets/tls.crt || ! -s secrets/tls.key ]]; then
   chmod 600 secrets/tls.key secrets/tls.crt
 fi
 
-# Docker Compose mounts file-based secrets as bind mounts that keep the host
-# owner and mode (secret uid/gid/mode options are ignored outside Swarm). Every
-# container runs as 65532:65532, so root-owned 0600 secrets are unreadable and
-# PostgreSQL, migrations, the API, and the worker all fail. Keep mode 0600 and
-# hand ownership to the container identity.
-CONTAINER_UID=65532
-CONTAINER_GID=65532
-if [[ "$(id -u)" -eq 0 ]]; then
-  chown "${CONTAINER_UID}:${CONTAINER_GID}" \
-    secrets/postgres_admin_password secrets/postgres_password \
-    secrets/bootstrap_admin_password secrets/master_key \
-    secrets/tls.crt secrets/tls.key
-  chmod 600 secrets/postgres_admin_password secrets/postgres_password \
-    secrets/bootstrap_admin_password secrets/master_key \
-    secrets/tls.crt secrets/tls.key
+# The root-driven one-click installer must make these 0600 files readable by
+# its deliberately non-root Docker Compose services before first start.
+if (( EUID == 0 )); then
+  bash ./scripts/prepare-compose-secrets.sh
 else
-  echo "warning: not running as root; secrets remain owned by $(id -un)." >&2
-  echo "         Before 'docker compose up', run: sudo chown ${CONTAINER_UID}:${CONTAINER_GID} secrets/*" >&2
+  echo "NOTICE: before running Docker Compose, run sudo ./scripts/prepare-compose-secrets.sh" >&2
 fi
 
 cat <<OUT

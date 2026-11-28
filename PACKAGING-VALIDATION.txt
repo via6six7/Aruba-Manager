@@ -1,59 +1,14 @@
-ARUBA STANDALONE MANAGER v0.1.4.13-alpha.1 PACKAGING VALIDATION
+ARUBA MANAGER v0.1.4.14-alpha.1 PACKAGE VALIDATION
 
-SCOPE
-- Windows/Proxmox guided installer
-- Aruba Standalone Manager application v0.1.4.5
-- PostgreSQL first-boot and heartbeat repair
-- Verified prebuilt artifact path
-- Security and stability audit
+Package assembled from uploaded 0.1.4.13-alpha.1 production-candidate alpha.
+Changes: fix root-owned 0600 Docker Compose file secret unreadability; pre-start
+actual DB and migration container probes; fail-closed ownership verification;
+secret rotation repair; include previously omitted platform catalog files in
+application payload; repeatable source-archive and PE executable rebuilding.
 
-INCLUDED PREBUILTS
-- Windows AMD64 GUI executable
-- Windows ARM64 GUI executable
-- exact-source fingerprints for both
-- deterministic application source archive
-- application archive SHA-256 sidecar
+Unsigned staging builds only. Go 1.23.2, cross compiled AMD64 and ARM64.
+Go 1.27.3 checksum-pinned Windows fallback is shipped but not exercised.
+No prebuilt Ubuntu OS or Docker image bundle included.
+No live Docker/Windows/Proxmox/Aruba AP test in this environment.
 
-NOT INCLUDED
-- Ubuntu cloud image
-- Docker image bundle
-- Authenticode signature
-
-AUTOMATED VALIDATION PERFORMED
-- gofmt: passed
-- installer go test ./...: passed
-- installer go vet ./...: passed
-- application migrations 0001 through 0003: passed
-- application Python tests: passed
-- Python compile validation: passed
-- JavaScript syntax validation: passed
-- shell syntax validation: passed
-- embedded application manifest: passed
-- prebuilt application archive digest/content verification: passed
-- Windows PE architecture verification: passed
-- root package manifest and no-extra-files verification: passed
-- clean archive extraction and safe-member validation: passed
-
-LIVE-FAILURE REGRESSIONS
-- database compose startup is heartbeat-wrapped and bounded
-- database readiness loop emits heartbeat updates
-- database health check expands variables in the container
-- migration/application startup is heartbeat-wrapped and bounded
-- failure diagnostics include DB health and logs
-- readiness checks status, release, and instance ID
-- post-start failure preserves VM evidence and detaches bootstrap media
-- optional large image bundle is streamed instead of duplicated
-
-NOT EXECUTED IN THIS AUDIT ENVIRONMENT
-- Docker/BuildKit image build and runtime health
-- live Proxmox upload/import/NoCloud boot
-- Windows Defender/SmartScreen/EDR execution
-- Authenticode signing
-- live Aruba AP onboarding and canary deployment
-- PostgreSQL backup/restore drill on the target filesystem
-- container vulnerability scan against final registry artifacts
-
-RELEASE DECISION
-Treat this archive as a production-candidate alpha. A successful fresh staging
-deployment and the applicable items in ACCEPTANCE-CHECKLIST.md are required
-before production rollout.
+See FIX-REPORT-v0.1.4.14-alpha.1.md and ACCEPTANCE-CHECKLIST.md.

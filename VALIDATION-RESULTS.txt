@@ -1,35 +1,22 @@
-ARUBA MANAGER v0.1.4.13-alpha.1 AUDIT VALIDATION RESULTS
-Generated: 2026-11-10
-Embedded application: v0.1.4.5
+ARUBA MANAGER v0.1.4.14-alpha.1 VERIFIED LAB PACKAGE
+Generated: 2026-11-14
 
-PASSED
-- gofmt across installer source
-- go test ./... (63 Go test functions)
-- go vet ./...
-- clean application migration chain 0001 -> 0002 -> 0003
-- pytest: 59 passed
-- Python compileall for application and Alembic code
-- Bash syntax for every app-source/scripts/*.sh
-- POSIX sh syntax for db/entrypoint.sh
-- JavaScript syntax for installer UI, application UI, and QA smoke script
-- installer UI smoke workflow: UI_SMOKE_PASS
-- Compose/catalog static policy validation
-- browser unsafe-API static gate
-- embedded application SHA-256 manifest verification
-- deterministic application archive membership and SHA-256 verification
-- Windows AMD64 PE machine verification (0x8664)
-- Windows ARM64 PE machine verification (0xAA64)
-- exact-source fingerprint verification for both packaged executables
-- convenience Windows binaries built with local Go 1.23.2 (staging only)
+Confirmed in authoring environment (before clean-archive validation):
+- Go installer tests and mock Proxmox flow: PASS
+- Go race-enabled test run and go vet: PASS
+- Application Python tests: 62 PASS (including non-root secret-access regression)
+- SQLite-backed Alembic migrations 0001 -> 0002 -> 0003: PASS
+- Bash, POSIX shell, JavaScript parse checks: PASS
+- Installer JS UI smoke: UI_SMOKE_PASS
+- Secret preparation checks: permissions 0600, owner UID/GID 65532, root-only directory, repeatable, safe rotate, reject empty/missing/link: PASS
+- Source manifest includes platform catalog assets and secret repair: PASS
+- Both Windows PE architectures cross-built with Go 1.23.2: PASS
 
-NOT AVAILABLE IN THE AUDIT ENVIRONMENT
-- Docker/BuildKit/Compose runtime
-- Proxmox VE API and storage
-- Windows/PowerShell/Defender/SmartScreen
-- approved Go 1.27.3 release-toolchain rebuild
-- organization Authenticode certificate
-- internet/registry access
-- physical Aruba APs
+NOT TESTED; BLOCKS PRODUCTION CERTIFICATION:
+- Native Windows GUI, EDR, Authenticode signing
+- Actual Proxmox cloud-init deployment and storage API
+- Live Docker Engine / Compose secrets bind-mount test and DB init
+- Chainguard registry/image supply-chain security scan on final images
+- Aruba AP adoption/configuration/rollback and backup restore
 
-The unavailable checks remain mandatory environment acceptance gates. They are
-not represented as passed by this file.
+Any new live test failure must be recorded and repaired before approval.

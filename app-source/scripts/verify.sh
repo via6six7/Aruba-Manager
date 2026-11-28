@@ -122,8 +122,9 @@ mkdir -p "$preflight_root/scripts" "$preflight_root/secrets" "$preflight_root/pl
 cp .env.example "$preflight_root/.env.example"
 cp platforms/operator-catalog.example.json "$preflight_root/platforms/"
 cp scripts/bootstrap.sh scripts/preflight.sh scripts/rotate-bootstrap-secret.sh \
-   scripts/install-platform-overlay.sh scripts/remove-platform-overlay.sh \
+   scripts/prepare-compose-secrets.sh scripts/install-platform-overlay.sh scripts/remove-platform-overlay.sh \
   "$preflight_root/scripts/"
+chmod 0750 "$preflight_root"/scripts/*.sh
 (
   cd "$preflight_root"
   APP_HOSTNAME=aruba-manager.example.net \

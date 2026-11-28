@@ -30,9 +30,6 @@ type bootstrapConfig struct {
 	PrebuiltImagesSHA256  string   `json:"prebuilt_images_sha256,omitempty"`
 	PrebuiltImagesSize    int64    `json:"prebuilt_images_size,omitempty"`
 	PrebuiltImagesArchive string   `json:"prebuilt_images_archive,omitempty"`
-	HTTPProxy             string   `json:"http_proxy,omitempty"`
-	NoProxy               []string `json:"no_proxy,omitempty"`
-	CABundlePEM           string   `json:"ca_bundle_pem,omitempty"`
 }
 
 func randomAlphabetString(n int, alphabet string) (string, error) {
@@ -334,6 +331,27 @@ APT_OPTIONS=(
   -o DPkg::Lock::Timeout=180
 )
 
+status apt_update "Updating Ubuntu package metadata"
+retry 3 15 run_with_heartbeat "Ubuntu package metadata update" 12m apt-get "${APT_OPTIONS[@]}" update
+status base_packages "Installing base packages and QEMU guest agent"
+base_packages=(ca-certificates curl gnupg jq openssl python3 qemu-guest-agent ufw tar iptables)
+# Resolve package policy before mutating the guest. In particular, do not install
+# legacy persistent-netfilter packages alongside UFW on Ubuntu 24.04; that
+# combination can be rejected by APT and is unnecessary because this appliance
+# installs its own idempotent Docker firewall systemd unit.
+run_with_heartbeat "Base package dependency simulation" 5m apt-get "${APT_OPTIONS[@]}" --simulate install -y --no-install-recommends "${base_packages[@]}"
+retry 3 20 run_with_heartbeat "Base package installation" 15m apt-get "${APT_OPTIONS[@]}" install -y --no-install-recommends "${base_packages[@]}"
+systemctl enable --now qemu-guest-agent
+
+status connectivity "Checking required outbound DNS and HTTPS access"
+check_https() {
+  local url="$1" code
+  code="$(curl --silent --show-error --location --output /dev/null --write-out '%{http_code}' \
+    --connect-timeout 15 --max-time 60 --proto '=https' --tlsv1.2 "$url")"
+  [[ "$code" != "000" ]] || { echo "Unable to reach $url" >&2; return 1; }
+}
+retry 3 10 check_https https://download.docker.com/
+
 status payload "Locating and verifying the attached Aruba Manager payload"
 mkdir -p /mnt/aruba-payload /var/lib/aruba-manager-installer
 payload_device=""
@@ -365,96 +383,6 @@ image_bundle_path=""
 if [[ -f "$payload_root/IMAGES.TGZ" ]]; then
   image_bundle_path="$payload_root/IMAGES.TGZ"
 fi
-
-# Outbound proxy and corporate trust must be configured before the first
-# apt-get: many enterprise networks reach the internet only through an HTTP
-# proxy that re-signs TLS with an internal CA. Settings apply to apt, curl,
-# the Docker daemon, and image builds only -- never to application containers.
-status network_proxy "Configuring outbound proxy and trusted certificate authorities"
-proxy_env="$(python3 - /var/lib/aruba-manager-installer/APP.CFG <<'PYPROXY'
-import json
-import re
-import shlex
-import sys
-from pathlib import Path
-
-cfg = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-proxy = cfg.get("http_proxy") or ""
-no_proxy = cfg.get("no_proxy") or []
-bundle = cfg.get("ca_bundle_pem") or ""
-if not isinstance(proxy, str) or (proxy and not re.fullmatch(r"https?://[a-z0-9.-]+(:[0-9]{1,5})?", proxy)):
-    raise SystemExit("APP.CFG http_proxy is invalid")
-if not isinstance(no_proxy, list) or len(no_proxy) > 40 or any(
-    not isinstance(item, str) or not re.fullmatch(r"[a-z0-9.*:/-]{1,253}", item) for item in no_proxy
-):
-    raise SystemExit("APP.CFG no_proxy is invalid")
-if not isinstance(bundle, str):
-    raise SystemExit("APP.CFG ca_bundle_pem is invalid")
-certs = re.findall(r"-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+?-----END CERTIFICATE-----", bundle)
-if (bundle and not certs) or len(certs) > 500:
-    raise SystemExit("APP.CFG ca_bundle_pem is invalid")
-ca_dir = Path("/usr/local/share/ca-certificates/aruba-manager")
-if certs:
-    ca_dir.mkdir(parents=True, exist_ok=True)
-    ca_dir.chmod(0o755)
-    for old in ca_dir.glob("*.crt"):
-        old.unlink()
-    for index, pem in enumerate(certs, 1):
-        target = ca_dir / f"corporate-ca-{index:02d}.crt"
-        target.write_text(pem + "\n", encoding="ascii")
-        target.chmod(0o644)
-print(f"proxy_url={shlex.quote(proxy)}")
-print(f"no_proxy_csv={shlex.quote(','.join(no_proxy))}")
-print(f"ca_count={len(certs)}")
-PYPROXY
-)"
-eval "$proxy_env"
-corporate_ca_bundle=/var/lib/aruba-manager-installer/corporate-ca.pem
-if (( ca_count > 0 )); then
-  update-ca-certificates
-  cat /usr/local/share/ca-certificates/aruba-manager/*.crt >"$corporate_ca_bundle"
-  chmod 0644 "$corporate_ca_bundle"
-  echo "Installed ${ca_count} corporate CA certificate(s) into the system trust store"
-fi
-if [[ -n "$proxy_url" ]]; then
-  export http_proxy="$proxy_url" https_proxy="$proxy_url" HTTP_PROXY="$proxy_url" HTTPS_PROXY="$proxy_url"
-  export no_proxy="$no_proxy_csv" NO_PROXY="$no_proxy_csv"
-  printf 'Acquire::http::Proxy "%s";\nAcquire::https::Proxy "%s";\n' "$proxy_url" "$proxy_url" \
-    >/etc/apt/apt.conf.d/95aruba-manager-proxy
-  chmod 0644 /etc/apt/apt.conf.d/95aruba-manager-proxy
-  install -d -m 0755 /etc/systemd/system/docker.service.d
-  printf '[Service]\nEnvironment="HTTP_PROXY=%s"\nEnvironment="HTTPS_PROXY=%s"\nEnvironment="NO_PROXY=%s"\n' \
-    "$proxy_url" "$proxy_url" "$no_proxy_csv" >/etc/systemd/system/docker.service.d/aruba-manager-proxy.conf
-  chmod 0644 /etc/systemd/system/docker.service.d/aruba-manager-proxy.conf
-  systemctl daemon-reload
-  printf 'export http_proxy=%q https_proxy=%q HTTP_PROXY=%q HTTPS_PROXY=%q no_proxy=%q NO_PROXY=%q\n' \
-    "$proxy_url" "$proxy_url" "$proxy_url" "$proxy_url" "$no_proxy_csv" "$no_proxy_csv" \
-    >/etc/profile.d/aruba-manager-proxy.sh
-  chmod 0644 /etc/profile.d/aruba-manager-proxy.sh
-  echo "Outbound proxy configured for apt, curl, Docker Engine, and image builds: ${proxy_url}"
-fi
-
-status apt_update "Updating Ubuntu package metadata"
-retry 3 15 run_with_heartbeat "Ubuntu package metadata update" 12m apt-get "${APT_OPTIONS[@]}" update
-status base_packages "Installing base packages and QEMU guest agent"
-base_packages=(ca-certificates curl gnupg jq openssl python3 qemu-guest-agent ufw tar iptables)
-# Resolve package policy before mutating the guest. In particular, do not install
-# legacy persistent-netfilter packages alongside UFW on Ubuntu 24.04; that
-# combination can be rejected by APT and is unnecessary because this appliance
-# installs its own idempotent Docker firewall systemd unit.
-run_with_heartbeat "Base package dependency simulation" 5m apt-get "${APT_OPTIONS[@]}" --simulate install -y --no-install-recommends "${base_packages[@]}"
-retry 3 20 run_with_heartbeat "Base package installation" 15m apt-get "${APT_OPTIONS[@]}" install -y --no-install-recommends "${base_packages[@]}"
-systemctl enable --now qemu-guest-agent
-
-status connectivity "Checking required outbound DNS and HTTPS access"
-check_https() {
-  local url="$1" code
-  code="$(curl --silent --show-error --location --output /dev/null --write-out '%{http_code}' \
-    --connect-timeout 15 --max-time 60 --proto '=https' --tlsv1.2 "$url")"
-  [[ "$code" != "000" ]] || { echo "Unable to reach $url" >&2; return 1; }
-}
-retry 3 10 check_https https://download.docker.com/
-
 
 cfg=/var/lib/aruba-manager-installer/APP.CFG
 release="$(jq -r '.release' "$cfg")"
@@ -556,9 +484,6 @@ run_with_heartbeat "Application payload verification" 10m sha256sum -c SOURCE-MA
 chmod 750 scripts/*.sh db/entrypoint.sh
 status secrets "Generating deployment secrets and TLS material"
 APP_HOSTNAME="$app_hostname" APP_IP="$app_ip" ./scripts/bootstrap.sh
-if (( ca_count > 0 )); then
-  install -m 0600 "$corporate_ca_bundle" secrets/build_ca.pem
-fi
 
 python3 - "$app_hostname" "$app_ip" "$https_port" "$ap_cidrs" "$admin_user" "$instance_id" <<'PYENV'
 from pathlib import Path
@@ -588,6 +513,10 @@ path.write_text('\n'.join(out)+'\n',encoding='utf-8')
 PYENV
 printf '%s\n' "$bootstrap_password" >/opt/aruba-manager/secrets/bootstrap_admin_password
 chmod 600 /opt/aruba-manager/.env /opt/aruba-manager/secrets/*
+# Compose file secrets use Linux bind mounts; UID 65532 must own 0600 files.
+# Never make the password, master key or TLS private key world-readable.
+run_with_heartbeat "Non-root container secret ownership preparation" 2m \
+  bash ./scripts/prepare-compose-secrets.sh
 
 status preflight "Running security and configuration preflight checks"
 run_with_heartbeat "Security and configuration preflight" 5m ./scripts/preflight.sh
@@ -608,14 +537,7 @@ else
   retry 3 15 run_with_heartbeat "Container digest resolution" 8m ./scripts/lock-images.sh
   status build "Building Aruba Manager application containers from verified source"
   export DOCKER_BUILDKIT=1
-  build_proxy_args=()
-  if [[ -n "$proxy_url" ]]; then
-    for proxy_variable in HTTP_PROXY HTTPS_PROXY http_proxy https_proxy; do
-      build_proxy_args+=(--build-arg "${proxy_variable}=${proxy_url}")
-    done
-    build_proxy_args+=(--build-arg "NO_PROXY=${no_proxy_csv}" --build-arg "no_proxy=${no_proxy_csv}")
-  fi
-  retry 2 30 run_with_heartbeat "Container build" 60m docker compose --progress plain build "${build_proxy_args[@]}"
+  retry 2 30 run_with_heartbeat "Container build" 60m docker compose --progress plain build
   run_with_heartbeat "Built container image verification" 3m \
     ./scripts/verify-runtime-images.sh
 fi
@@ -688,6 +610,22 @@ iptables -w 5 -C DOCKER-USER -j ARUBA-MANAGER
 iptables -w 5 -C ARUBA-MANAGER -p tcp -m conntrack --ctorigdstport "$https_port" -s "$admin_cidr" -j ACCEPT
 iptables -w 5 -C ARUBA-MANAGER -p tcp -m conntrack --ctorigdstport "$https_port" -j DROP
 
+# This exact-container read check is deliberately after image build/load and
+# before DB initialization. It catches Compose secret bind-mount permission
+# errors immediately, instead of retrying PostgreSQL for 15 minutes.
+status secrets "Checking database and application secret mounts as UID 65532"
+if ! run_with_heartbeat "Database secret mount preflight" 3m \
+  docker compose run --rm --no-deps --entrypoint /bin/sh db -c \
+    'test -r /run/secrets/postgres_admin_password && test -s /run/secrets/postgres_admin_password && test -r /run/secrets/postgres_password && test -s /run/secrets/postgres_password'; then
+  echo "Database container cannot read its mounted secrets as UID 65532. Check on-disk ownership and Compose bind mounts." >&2
+  exit 1
+fi
+if ! run_with_heartbeat "Application secret mount preflight" 3m \
+  docker compose run --rm --no-deps --entrypoint /venv/bin/python migrate -c \
+    'from pathlib import Path; names=("postgres_password","bootstrap_admin_password"); assert all((lambda p:p.is_file() and p.stat().st_size>0 and bool(p.read_bytes()))(Path("/run/secrets")/n) for n in names), "application container cannot read Compose secrets"'; then
+  echo "Migration container cannot read its mounted secrets as UID 65532. Check on-disk ownership and Compose bind mounts." >&2
+  exit 1
+fi
 status services "Starting PostgreSQL and waiting for database readiness"
 run_with_heartbeat "PostgreSQL container creation and startup" 12m \
   docker compose up -d --no-build db
@@ -720,7 +658,7 @@ run_with_heartbeat "Application migration and service startup" 15m \
 status health "Waiting for Aruba Manager health checks"
 ready=false
 for attempt in $(seq 1 120); do
-  if readiness_json="$(curl --insecure --noproxy '*' --fail --silent --max-time 5 "https://${app_ip}:${https_port}/readyz" 2>/dev/null)" \
+  if readiness_json="$(curl --insecure --fail --silent --max-time 5 "https://${app_ip}:${https_port}/readyz" 2>/dev/null)" \
       && jq -e --arg release "$release" --arg instance "$instance_id" \
           '.status == "ready" and .version == $release and .instance_id == $instance' \
           >/dev/null <<<"$readiness_json"; then

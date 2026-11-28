@@ -5,20 +5,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	cryptorand "crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"io"
-	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -116,7 +109,7 @@ func TestApplicationSourceArchive(t *testing.T) {
 	}
 	defer gz.Close()
 	tr := tar.NewReader(gz)
-	foundVersion, foundManifest := false, false
+	foundVersion, foundManifest, foundPlatformExample, foundSecretsFix := false, false, false, false
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -132,10 +125,14 @@ func TestApplicationSourceArchive(t *testing.T) {
 			foundVersion = strings.TrimSpace(string(b)) == appRelease
 		case "SOURCE-MANIFEST.sha256":
 			foundManifest = true
+		case "platforms/operator-catalog.example.json":
+			foundPlatformExample = true
+		case "scripts/prepare-compose-secrets.sh":
+			foundSecretsFix = true
 		}
 	}
-	if !foundVersion || !foundManifest {
-		t.Fatalf("archive incomplete: version=%v manifest=%v", foundVersion, foundManifest)
+	if !foundVersion || !foundManifest || !foundPlatformExample || !foundSecretsFix {
+		t.Fatalf("archive incomplete: version=%v manifest=%v platform=%v secrets=%v", foundVersion, foundManifest, foundPlatformExample, foundSecretsFix)
 	}
 }
 
@@ -1719,226 +1716,18 @@ func TestBootstrapReadinessIsBoundToReleaseAndInstance(t *testing.T) {
 	}
 }
 
-// ---- Outbound proxy and corporate CA support ----
-
-func testCertificatePEM(t *testing.T, isCA bool) []byte {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), cryptorand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	template := &x509.Certificate{
-		SerialNumber:          big.NewInt(time.Now().UnixNano()),
-		Subject:               pkix.Name{CommonName: map[bool]string{true: "Test Corporate Root", false: "leaf.example.net"}[isCA]},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(time.Hour),
-		BasicConstraintsValid: true,
-		IsCA:                  isCA,
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
-	}
-	der, err := x509.CreateCertificate(cryptorand.Reader, template, template, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-}
-
-func TestProxyURLValidation(t *testing.T) {
-	good := map[string]string{
-		"":                                 "",
-		"http://proxy.example.net:81":      "http://proxy.example.net:81",
-		" HTTP://Proxy.Example.NET:8080/ ": "http://proxy.example.net:8080",
-		"https://10.1.2.3:3128":            "https://10.1.2.3:3128",
-		"http://proxy.example.net":         "http://proxy.example.net",
-	}
-	for in, want := range good {
-		got, err := normalizeProxyURL(in)
-		if err != nil || got != want {
-			t.Fatalf("normalizeProxyURL(%q) = %q, %v; want %q", in, got, err, want)
-		}
-	}
-	for _, bad := range []string{
-		"proxy.example.net:81", "ftp://proxy.example.net", "socks5://p:1080",
-		"http://user:secret@proxy.example.net:81", "http://proxy.example.net/path",
-		"http://proxy.example.net:81?x=1", "http://proxy.example.net:99999",
-		"http://proxy.example.net;reboot", "http://$(id).example.net", "http://[::1]:3128",
-		"http://", "http://-bad-.example.net",
-	} {
-		if got, err := normalizeProxyURL(bad); err == nil {
-			t.Fatalf("normalizeProxyURL(%q) accepted as %q", bad, got)
-		}
-	}
-}
-
-func TestNoProxyValidation(t *testing.T) {
-	got, err := normalizeNoProxy([]string{" .Corp.Example.NET ", "10.1.2.3/8", "10.0.0.0/8", "*.svc.example.net", "192.0.2.10", ""})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{".corp.example.net", "10.0.0.0/8", "*.svc.example.net", "192.0.2.10"}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("normalizeNoProxy = %v, want %v", got, want)
-	}
-	for _, bad := range []string{"a b", "host;reboot", "$(id)", "::1", "fe80::/10", "*", "-x.example.net"} {
-		if _, err := normalizeNoProxy([]string{bad}); err == nil {
-			t.Fatalf("normalizeNoProxy accepted %q", bad)
-		}
-	}
-	many := make([]string, maxNoProxyEntries+1)
-	for i := range many {
-		many[i] = fmt.Sprintf("h%d.example.net", i)
-	}
-	if _, err := normalizeNoProxy(many); err == nil {
-		t.Fatal("too many bypass entries accepted")
-	}
-	if list := guestNoProxy("10.20.30.40", "aruba-manager.example.net", []string{".corp.example.net", "localhost"}); strings.Join(list, ",") != "localhost,127.0.0.1,::1,10.20.30.40,aruba-manager.example.net,.corp.example.net" {
-		t.Fatalf("guest bypass list must always cover loopback and the appliance itself: %v", list)
-	}
-}
-
-func TestInstallValidationProxyAndCorporateCA(t *testing.T) {
-	dir := t.TempDir()
-	ca := filepath.Join(dir, "corp-root.pem")
-	bundle := append([]byte("Bag Attributes: exported by a Windows tool\n"), testCertificatePEM(t, true)...)
-	bundle = append(bundle, testCertificatePEM(t, true)...)
-	if err := os.WriteFile(ca, bundle, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	req := validRequest(t)
-	req.HTTPProxy = "HTTP://Proxy.Example.net:81"
-	req.NoProxy = []string{".corp.example.net"}
-	req.CACertificatePath = ca
-	if _, err := validateInstallRequest(&req); err != nil {
-		t.Fatal(err)
-	}
-	if req.HTTPProxy != "http://proxy.example.net:81" || req.caBundleCount != 2 || strings.Contains(req.caBundlePEM, "Bag Attributes") {
-		t.Fatalf("proxy/CA not normalized: proxy=%q count=%d", req.HTTPProxy, req.caBundleCount)
-	}
-
-	req = validRequest(t)
-	req.NoProxy = []string{".corp.example.net"}
-	if _, err := validateInstallRequest(&req); err == nil {
-		t.Fatal("a bypass list without a proxy must be rejected")
-	}
-
-	leaf := filepath.Join(dir, "leaf.pem")
-	if err := os.WriteFile(leaf, testCertificatePEM(t, false), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	keyFile := filepath.Join(dir, "key.pem")
-	if err := os.WriteFile(keyFile, []byte("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	der := filepath.Join(dir, "root.cer")
-	if err := os.WriteFile(der, []byte{0x30, 0x82, 0x01, 0x00}, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{leaf, keyFile, der, filepath.Join(dir, "missing.pem"), dir} {
-		req = validRequest(t)
-		req.CACertificatePath = path
-		if _, err := validateInstallRequest(&req); err == nil {
-			t.Fatalf("CA file %s should be rejected", filepath.Base(path))
-		}
-	}
-}
-
-func TestBootstrapConfigCarriesProxyOnlyWhenSet(t *testing.T) {
-	cfg := testBootstrapConfig()
-	raw, _ := json.Marshal(cfg)
-	for _, key := range []string{"http_proxy", "no_proxy", "ca_bundle_pem"} {
-		if strings.Contains(string(raw), key) {
-			t.Fatalf("direct-internet configuration must not carry %s", key)
-		}
-	}
-	cfg.HTTPProxy = "http://proxy.example.net:81"
-	cfg.NoProxy = guestNoProxy(cfg.AppIP, cfg.AppHostname, nil)
-	cfg.CABundlePEM = string(testCertificatePEM(t, true))
-	raw, _ = json.Marshal(cfg)
-	for _, key := range []string{`"http_proxy":"http://proxy.example.net:81"`, `"no_proxy":[`, `"ca_bundle_pem":"-----BEGIN CERTIFICATE-----`} {
-		if !strings.Contains(string(raw), key) {
-			t.Fatalf("bootstrap configuration is missing %s", key)
-		}
-	}
-}
-
-func TestBootstrapConfiguresProxyBeforeFirstNetworkUse(t *testing.T) {
+// Regression: Docker Compose file-backed secrets preserve host permissions.
+// A 0600 root-owned secret is unreadable by the explicitly non-root DB user.
+func TestBootstrapPreflightsSecretsAsNonRootBeforeDatabaseStart(t *testing.T) {
 	script := guestBootstrapScript("instance", "token", 25000, "10.20.30.40")
-	payload := strings.Index(script, `status payload "Locating`)
-	proxy := strings.Index(script, `status network_proxy "Configuring outbound proxy`)
-	apt := strings.Index(script, `status apt_update "Updating Ubuntu package metadata"`)
-	docker := strings.Index(script, `status docker_install`)
-	if payload < 0 || proxy < 0 || apt < 0 || docker < 0 || !(payload < proxy && proxy < apt && apt < docker) {
-		t.Fatalf("proxy/CA must be configured after locating the payload and before the first apt-get/Docker use (payload=%d proxy=%d apt=%d docker=%d)", payload, proxy, apt, docker)
+	ownership := strings.Index(script, `./scripts/prepare-compose-secrets.sh`)
+	dbProbe := strings.Index(script, `docker compose run --rm --no-deps --entrypoint /bin/sh db -c`)
+	appProbe := strings.Index(script, `docker compose run --rm --no-deps --entrypoint /venv/bin/python migrate -c`)
+	dbStart := strings.Index(script, `docker compose up -d --no-build db`)
+	if ownership < 0 || dbProbe < 0 || appProbe < 0 || dbStart < 0 || !(ownership < dbProbe && dbProbe < appProbe && appProbe < dbStart) {
+		t.Fatalf("expected verified non-root Docker secret access before database startup: ownership=%d dbProbe=%d appProbe=%d dbStart=%d", ownership, dbProbe, appProbe, dbStart)
 	}
-	for _, needle := range []string{
-		"/etc/apt/apt.conf.d/95aruba-manager-proxy",
-		"/etc/systemd/system/docker.service.d/aruba-manager-proxy.conf",
-		"update-ca-certificates",
-		`install -m 0600 "$corporate_ca_bundle" secrets/build_ca.pem`,
-		`docker compose --progress plain build "${build_proxy_args[@]}"`,
-		`curl --insecure --noproxy '*' --fail --silent --max-time 5 "https://${app_ip}:${https_port}/readyz"`,
-	} {
-		if !strings.Contains(script, needle) {
-			t.Fatalf("bootstrap is missing %q", needle)
-		}
-	}
-	// Proxy settings must never reach application containers (AP traffic).
-	for _, forbidden := range []string{".docker/config.json", `"proxies"`, "docker compose up -d --no-build -e"} {
-		if strings.Contains(script, forbidden) {
-			t.Fatalf("bootstrap must not inject proxy settings into runtime containers (%q)", forbidden)
-		}
-	}
-}
-
-func extractPythonHeredoc(t *testing.T, script, tag string) string {
-	t.Helper()
-	start := strings.Index(script, "<<'"+tag+"'\n")
-	if start < 0 {
-		t.Fatalf("heredoc %s not found", tag)
-	}
-	start += len("<<'" + tag + "'\n")
-	end := strings.Index(script[start:], "\n"+tag+"\n")
-	if end < 0 {
-		t.Fatalf("heredoc %s not terminated", tag)
-	}
-	return script[start : start+end+1]
-}
-
-func TestGuestProxyParserRejectsHostileConfiguration(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 is not available on this build host")
-	}
-	parser := extractPythonHeredoc(t, guestBootstrapScript("instance", "token", 25000, "10.20.30.40"), "PYPROXY")
-	run := func(cfg map[string]any) (string, error) {
-		raw, _ := json.Marshal(cfg)
-		path := filepath.Join(t.TempDir(), "APP.CFG")
-		if err := os.WriteFile(path, raw, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		cmd := exec.Command(python, "-I", "-", path)
-		cmd.Stdin = strings.NewReader(parser)
-		out, err := cmd.CombinedOutput()
-		return string(out), err
-	}
-	out, err := run(map[string]any{})
-	if err != nil || !strings.Contains(out, "proxy_url=''") || !strings.Contains(out, "ca_count=0") {
-		t.Fatalf("direct-internet configuration: %v %s", err, out)
-	}
-	out, err = run(map[string]any{"http_proxy": "http://proxy.example.net:81", "no_proxy": []string{"localhost", "10.20.30.40", ".corp.example.net"}})
-	if err != nil || !strings.Contains(out, "proxy_url=http://proxy.example.net:81") || !strings.Contains(out, "no_proxy_csv=localhost,10.20.30.40,.corp.example.net") {
-		t.Fatalf("proxy configuration: %v %s", err, out)
-	}
-	for _, hostile := range []map[string]any{
-		{"http_proxy": "http://p.example.net;reboot"},
-		{"http_proxy": "http://p.example.net:81$(id)"},
-		{"http_proxy": "http://p.example.net", "no_proxy": []string{"a b"}},
-		{"http_proxy": "http://p.example.net", "no_proxy": []string{"x';id;'"}},
-		{"ca_bundle_pem": "not a certificate"},
-		{"http_proxy": 42},
-	} {
-		if out, err := run(hostile); err == nil {
-			t.Fatalf("guest parser accepted hostile configuration %v: %s", hostile, out)
-		}
+	if strings.Contains(script, `chmod 644 /opt/aruba-manager/secrets`) || strings.Contains(script, `chmod 666 /opt/aruba-manager/secrets`) {
+		t.Fatal("guest bootstrap made sensitive secret files world readable")
 	}
 }
