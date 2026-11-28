@@ -1,0 +1,15 @@
+--- a/app/source/backend/Dockerfile
++++ b/app/source/backend/Dockerfile
+@@ -7,8 +7,12 @@
+ USER root
+ WORKDIR /build
+ COPY requirements.lock /build/requirements.lock
++# Install dependencies in the builder, then remove pip from the copied runtime
++# virtualenv. The application and Alembic need installed libraries, not pip.
+ RUN python -m venv /venv \
+     && /venv/bin/python -m pip install --no-cache-dir -r /build/requirements.lock \
++    && /venv/bin/python -m pip uninstall --yes pip \
++    && /venv/bin/python -c 'import importlib.util; assert importlib.util.find_spec("pip") is None' \
+     && find /venv -type d -name __pycache__ -prune -exec rm -rf '{}' +
+ 
+ FROM ${PYTHON_RUNTIME_IMAGE} AS runtime
