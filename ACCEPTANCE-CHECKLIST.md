@@ -1,0 +1,157 @@
+# v0.1.4.13-alpha.1 Production Acceptance Checklist
+
+## Package and Windows host
+
+- [ ] Extract the entire operator archive to a new local folder.
+- [ ] Run `Verify-Package.ps1` successfully and confirm no unmanifested files.
+- [ ] Confirm the launcher uses the packaged executable matching the workstation architecture and source fingerprint.
+- [ ] Confirm Windows Defender/EDR does not require disabling or broad exclusions.
+- [ ] On a deliberately removed/stale prebuilt AMD64 executable, confirm the checksum-pinned Go fallback runs tests/vet and rebuilds.
+- [ ] Confirm the Windows executable is Authenticode-signed by the organization before broad production distribution.
+- [ ] Record the outer archive SHA-256 and preserve the exact release archive used for deployment.
+
+## Installer UI regression
+
+- [ ] Confirm step two opens after Proxmox authorization without a JavaScript exception.
+- [ ] Confirm the preparation page displays the authorized account in the execution plan.
+- [ ] Confirm node, VM storage, staging storage, and bridge controls populate.
+- [ ] Navigate forward and backward through all seven pages.
+- [ ] Confirm final review renders all selected values.
+- [ ] Confirm a deliberately corrupted test copy with a removed required element shows the controlled interface-validation page and performs no Proxmox change.
+- [ ] Confirm browser developer tools show no uncaught JavaScript exception during the complete workflow.
+
+## Proxmox identity and authorization
+
+- [ ] Confirm the displayed Proxmox TLS SHA-256 fingerprint out of band.
+- [ ] Confirm the password and OTP fields clear immediately after authentication.
+- [ ] Confirm no custom roles are created.
+- [ ] Confirm no ACL entries are created.
+- [ ] Confirm no API token or user is created.
+- [ ] Confirm the session closes after success.
+- [ ] Confirm the session closes after a forced failure.
+- [ ] Confirm the session closes after cancellation.
+
+## Resource preparation
+
+- [ ] Confirm the selected node is online.
+- [ ] Confirm the selected VM datastore supports `images`.
+- [ ] Confirm staging is a `dir` datastore with `import,iso`.
+- [ ] Confirm an existing staging datastore is safely reused.
+- [ ] Confirm a missing staging datastore is created with `create-base-path` and `create-subdirs`.
+- [ ] Confirm the optional pool is blank by default and can be reused or created only when explicitly requested.
+- [ ] Confirm an existing `dir` datastore with `import,iso` is selected automatically when available.
+- [ ] Confirm an existing staging datastore does not require a staging path entry.
+- [ ] Confirm insufficient free space is rejected before upload.
+- [ ] Confirm a duplicate manual VM ID is rejected before upload.
+
+## Credentials and recovery before deployment
+
+- [ ] Confirm the installation page displays the application username/password and Linux username/console password before the Ubuntu image download begins.
+- [ ] Confirm **Save recovery note now** works while installation is still running.
+- [ ] Confirm the recovery note contains the application URL, application username, one-time application password, Linux username, temporary console password, SSH private-key path, instance ID, and current deployment status.
+- [ ] Confirm the credential values do not appear in the progress log.
+- [ ] Confirm there is no shared default password.
+- [ ] Confirm the console password is keyboard-friendly and unique for each deployment.
+- [ ] Confirm SSH password authentication and direct root login are disabled.
+
+## Upload and VM lifecycle
+
+- [ ] Capture a QCOW2 upload and verify positive `Content-Length`.
+- [ ] Confirm no `Transfer-Encoding: chunked` request is used.
+- [ ] Confirm QCOW2 uses `content=import`.
+- [ ] Confirm bootstrap ISO uses `content=iso`.
+- [ ] Confirm no `snippets` upload and no `cicustom` value.
+- [ ] Confirm no VM tags are submitted.
+- [ ] Confirm `net0` does not silently enable the Proxmox firewall without managed rules.
+- [ ] Test a deliberately throttled upload lasting longer than 90 seconds and confirm it completes.
+- [ ] Confirm disk resize and VM start tasks complete.
+- [ ] Confirm the VM hardware uses Standard VGA and does not select `serial0` as the display.
+- [ ] Confirm the normal Proxmox noVNC console shows BIOS/kernel/cloud-init/login output.
+- [ ] Confirm `serial0=socket` remains available only as an optional diagnostic device.
+- [ ] Confirm `/readyz` returns the expected release and unique instance ID.
+- [ ] Confirm `ide2` is detached.
+- [ ] Confirm staged QCOW2 and ISO artifacts are deleted and their delete tasks complete.
+- [ ] Confirm the staged bootstrap ISO is deleted before VM protection is enabled.
+- [ ] Confirm VM deletion protection is enabled.
+
+## Failure and rollback
+
+- [ ] Force a failure before VM start and confirm the incomplete VM is stopped/purged and staged artifacts are removed.
+- [ ] Force a failure after VM start and confirm the VM is retained for diagnostics rather than purged.
+- [ ] Confirm the failed VM has Proxmox deletion protection enabled.
+- [ ] Confirm the one-time bootstrap ISO is detached from a failed, started VM.
+- [ ] Confirm staged QCOW2/ISO uploads are removed after a post-start failure.
+- [ ] Confirm the error and recovery note explicitly report whether secure preservation was complete.
+- [ ] Confirm `/var/log/aruba-manager-bootstrap.log`, cloud-init logs, status JSON, and Docker logs remain available in Standard VGA.
+- [ ] Confirm the ephemeral Proxmox session is closed and erased after both pre-start and post-start failures.
+- [ ] Confirm a deliberately non-empty PostgreSQL directory missing `PG_VERSION` is preserved and produces a clear fail-closed error; do not run this test against data that must be retained.
+- [ ] Confirm a simulated interruption after `initdb` but before the initialization marker resumes role/database provisioning without deleting the volume.
+
+## Network and first-boot resilience
+
+- [ ] Confirm the noVNC console shows each named first-boot stage and a 30-second heartbeat during long commands.
+- [ ] Confirm the temporary token-protected bootstrap status endpoint becomes reachable before QEMU Guest Agent is installed.
+- [ ] Confirm the status endpoint accepts only the exact random token path, returns JSON for the expected instance ID, and exposes no directory listing or credentials.
+- [ ] Confirm the installer displays the real stage from the direct status channel instead of repeating a generic TCP/22 message.
+- [ ] Confirm QEMU Guest Agent starts and the installer continues displaying named guest stages through the Proxmox API.
+- [ ] Capture the guest-agent probe and confirm `/agent/ping` is submitted with HTTP `POST`, not `GET`.
+- [ ] Confirm guest-agent `exec-status` output is accepted in both plain and base64-encoded forms.
+- [ ] Confirm `/var/lib/aruba-manager-installer/status.json` advances through expected stages and reaches `complete`.
+- [ ] Confirm `/var/log/aruba-manager-bootstrap.log` and `/var/log/cloud-init-output.log` contain useful output.
+- [ ] Force a failure before QEMU Guest Agent installation and confirm the installer stops immediately using the direct status channel.
+- [ ] Force a failure after QEMU Guest Agent installation and confirm the installer stops with stage, line number, detail, and bounded log tail.
+- [ ] Block all bootstrap telemetry while leaving TCP/22 reachable; confirm the installer stops with a cloud-init/status-channel error after the bounded diagnostic window instead of counting indefinitely.
+- [ ] Confirm every long-running apt, curl, image-lock, Compose build, and Compose start operation has a command timeout and heartbeat.
+- [ ] Confirm a simulated slow Compose build can exceed 30 minutes while continuing to emit changing stage/heartbeat messages.
+- [ ] Confirm the installer rejects a `/readyz` response with the wrong release or instance ID.
+- [ ] Confirm the installer does not report success before the guest reaches `complete` when trusted guest status is available.
+- [ ] Confirm the temporary direct status service exits after bootstrap completion and is not left as a permanent management endpoint.
+- [ ] Confirm noVNC login succeeds with the Linux username and temporary console password from the early recovery note.
+- [ ] Confirm SSH login succeeds with the generated private key and fails with password authentication.
+- [ ] Use a management access CIDR different from the VM subnet and confirm SSH/GUI access from that source network.
+- [ ] Interrupt one Ubuntu/Docker download once and confirm the retry policy recovers.
+- [ ] Confirm the VM has outbound DNS, NTP, Ubuntu repository, Docker repository, Python package repository, and required container-registry access.
+
+## Aruba Manager application
+
+- [ ] Log in using the wizard-selected application username and one-time password from the recovery note.
+- [ ] Confirm first login forces an immediate application password change.
+- [ ] Rotate the Linux console-recovery password after validating noVNC recovery.
+- [ ] Replace bootstrap TLS with enterprise PKI.
+- [ ] Import one nonproduction AP.
+- [ ] Confirm certificate/host-key trust workflow.
+- [ ] Create and decrypt a backup.
+- [ ] Perform one-AP canary configuration deployment.
+- [ ] Confirm verification and rollback.
+- [ ] Back up PostgreSQL plus `/opt/aruba-manager/secrets`.
+- [ ] Restore both and confirm encrypted data remains decryptable.
+
+## v0.1.4.13-alpha.1 live regression acceptance
+
+- [ ] Confirm the base package stage completes without installing `iptables-persistent` or `netfilter-persistent`.
+- [ ] Run `dpkg -l | grep -E 'iptables-persistent|netfilter-persistent'` and confirm no installed package is returned.
+- [ ] Confirm `systemctl is-active aruba-manager-firewall.service` returns `active`.
+- [ ] Confirm `sudo iptables -S DOCKER-USER` contains a jump to `ARUBA-MANAGER`.
+- [ ] Confirm `sudo iptables -S ARUBA-MANAGER` permits the configured management CIDR and drops other traffic to the published HTTPS port.
+- [ ] Restart Docker and confirm `aruba-manager-firewall.service` is active afterward and rules remain present.
+- [ ] Force one controlled failure before VM start and confirm automatic purge completes without HTTP 501.
+- [ ] Force one controlled first-boot failure after VM start and confirm the failed VM is retained/protected while staged artifacts are removed.
+- [ ] Confirm the bootstrap ISO is detached after both success and a controlled post-start failure.
+- [ ] Confirm PostgreSQL creation and application Compose startup continue to publish heartbeat updates.
+- [ ] Confirm a database-health failure immediately includes Docker health output and timestamped database logs.
+
+
+## v0.1.4.13-alpha.1 performance acceptance
+
+- [ ] Record a source-build first boot and a prebuilt-image-bundle first boot on identical VM/storage/network settings.
+- [ ] Confirm packaged Windows executable launch avoids local Go download/build on both AMD64 and ARM64.
+- [ ] Confirm the packaged application archive is used and not recompressed by the Windows process.
+- [ ] When an image bundle is supplied, confirm first boot loads it, validates runtime image labels/users, skips registry/Python package build access, and does not duplicate the multi-gigabyte archive onto the VM disk.
+
+- [ ] The `images` stage reports immutable digest resolution rather than downloading all base layers.
+- [ ] The `images` stage completes without a 20+ minute pre-pull on a normal connection.
+- [ ] The build stage publishes a trusted heartbeat at least every 30 seconds.
+- [ ] The installer remains active beyond 60 minutes while the guest continues publishing valid progress.
+- [ ] A deliberately frozen status file is rejected after 15 minutes.
+- [ ] The first full deployment reaches `/readyz` and presents the generated application credentials.
+- [ ] Record total elapsed time, VM CPU/RAM, Proxmox storage type, and WAN throughput for Beta sizing.

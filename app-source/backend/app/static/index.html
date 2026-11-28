@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Aruba Standalone Manager</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <main id="login-view" class="login-view">
+    <section class="login-card" aria-labelledby="login-title">
+      <div class="brand-mark" aria-hidden="true">A</div>
+      <p class="eyebrow">Secure wireless operations</p>
+      <h1 id="login-title">Aruba Standalone Manager</h1>
+      <p class="muted">Inventory, encrypted backup, structured SSID configuration, canary deployment, verification, and rollback across the current Aruba Instant AOS-8 platform catalog.</p>
+      <form id="login-form" class="stack">
+        <label>Username<input id="login-username" name="username" autocomplete="username" required maxlength="128"></label>
+        <label>Password<input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+      <p id="login-error" class="form-error" role="alert"></p>
+      <p class="fine-print">HTTPS and a changed bootstrap password are required before device-management functions are enabled.</p>
+    </section>
+  </main>
+
+  <div id="app-shell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark small" aria-hidden="true">A</div>
+        <div><strong>Aruba Manager</strong><span>v0.1.4.5</span></div>
+      </div>
+      <nav id="nav" aria-label="Primary navigation">
+        <button data-page="dashboard" class="active">Dashboard</button>
+        <button data-page="aps">Access Points</button>
+        <button data-page="platforms">Platform Catalog</button>
+        <button data-page="wireless">Wireless Profiles</button>
+        <button data-page="deployments">Deployments</button>
+        <button data-page="compliance">Compliance</button>
+        <button data-page="credentials">Credentials</button>
+        <button data-page="backups">Backups</button>
+        <button data-page="jobs">Jobs</button>
+        <button data-page="audit">Audit</button>
+      </nav>
+      <div class="sidebar-footer">
+        <div><span class="health-dot"></span><span>Control plane online</span></div>
+        <button id="logout-button" class="ghost">Sign out</button>
+      </div>
+    </aside>
+
+    <section class="workspace">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow" id="page-eyebrow">Operations overview</p>
+          <h1 id="page-title">Dashboard</h1>
+        </div>
+        <div class="topbar-actions">
+          <span id="current-user" class="user-chip"></span>
+          <button id="change-password-button" class="secondary">Change password</button>
+          <button id="context-action-button" class="primary">Add AP</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <section id="page-dashboard" class="page active">
+          <div id="summary-grid" class="summary-grid"></div>
+          <div class="panel-grid dashboard-grid">
+            <section class="panel span-2">
+              <div class="panel-heading"><div><p class="eyebrow">Fleet status</p><h2>Access points</h2></div><button class="link-button" data-nav="aps">View all</button></div>
+              <div class="table-wrap"><table><thead><tr><th>Name</th><th>Address</th><th>Model</th><th>Firmware</th><th>Status</th><th>Clients</th><th>Last backup</th></tr></thead><tbody id="dashboard-ap-body"></tbody></table></div>
+            </section>
+            <section class="panel">
+              <div class="panel-heading"><div><p class="eyebrow">Security gates</p><h2>Identity trust</h2></div></div>
+              <div id="identity-summary" class="metric-list"></div>
+            </section>
+            <section class="panel span-2">
+              <div class="panel-heading"><div><p class="eyebrow">Change control</p><h2>Recent deployments</h2></div><button class="link-button" data-nav="deployments">View all</button></div>
+              <div class="table-wrap"><table><thead><tr><th>Created</th><th>Profile</th><th>Operation</th><th>Targets</th><th>Status</th><th>Completed</th></tr></thead><tbody id="dashboard-deployment-body"></tbody></table></div>
+            </section>
+            <section class="panel">
+              <div class="panel-heading"><div><p class="eyebrow">Desired state</p><h2>Compliance</h2></div></div>
+              <div id="compliance-summary" class="metric-list"></div>
+            </section>
+          </div>
+        </section>
+
+        <section id="page-aps" class="page">
+          <div class="section-toolbar"><p class="muted">Import probes public identity material first. Credentials are withheld until a fingerprint is explicitly trusted.</p><button class="primary" data-open="add-ap">Add access point</button></div>
+          <section class="panel">
+            <div class="table-wrap"><table><thead><tr><th>Name</th><th>Management IP</th><th>Model</th><th>Serial</th><th>Firmware</th><th>Protocol</th><th>Status</th><th>Compatibility</th><th>Last seen</th><th>Actions</th></tr></thead><tbody id="ap-table-body"></tbody></table></div>
+            <div id="ap-empty" class="empty hidden"><h3>No access points imported</h3><p>Add an AP to begin the identity-trust and discovery workflow.</p></div>
+          </section>
+        </section>
+
+        <section id="page-platforms" class="page">
+          <div class="section-toolbar">
+            <p class="muted">Model and firmware policy is data-driven. Unknown, AOS 10, or out-of-range devices remain inventory/backup only until a reviewed catalog update permits writes.</p>
+            <label class="compact-search">Filter<input id="platform-filter" type="search" placeholder="AP-515, Wi-Fi 6, outdoor…" autocomplete="off"></label>
+          </div>
+          <div id="platform-summary" class="summary-grid compact"></div>
+          <section class="panel">
+            <div class="table-wrap"><table><thead><tr><th>Model</th><th>Series</th><th>Generation</th><th>WLAN bands</th><th>Instant range</th><th>Modes</th><th>Form factor</th><th>Common WLAN</th></tr></thead><tbody id="platform-table-body"></tbody></table></div>
+          </section>
+        </section>
+
+        <section id="page-wireless" class="page">
+          <div class="section-toolbar"><p class="muted">Wireless profiles are structured desired state. Secrets are encrypted and never returned to the browser.</p><button id="add-wireless-button" class="primary">Create wireless profile</button></div>
+          <section class="panel">
+            <div class="table-wrap"><table><thead><tr><th>Profile</th><th>SSID</th><th>Security</th><th>VLAN</th><th>Band</th><th>State</th><th>Revision</th><th>Updated</th><th>Actions</th></tr></thead><tbody id="wireless-table-body"></tbody></table></div>
+            <div id="wireless-empty" class="empty hidden"><h3>No wireless profiles</h3><p>Create a validated profile, then preview it against one or more APs.</p></div>
+          </section>
+        </section>
+
+        <section id="page-deployments" class="page">
+          <div class="section-toolbar"><p class="muted">Every change is backed up, applied canary-first, verified from live configuration, and halted on failure.</p><button id="add-deployment-button" class="primary">Plan deployment</button></div>
+          <section class="panel">
+            <div class="table-wrap"><table><thead><tr><th>Created</th><th>Profile</th><th>Operation</th><th>Targets</th><th>Canary</th><th>Batch</th><th>Status</th><th>Finished</th><th>Actions</th></tr></thead><tbody id="deployment-table-body"></tbody></table></div>
+            <div id="deployment-empty" class="empty hidden"><h3>No deployments</h3><p>Preview a wireless profile against AP configuration before queuing the first change.</p></div>
+          </section>
+        </section>
+
+        <section id="page-compliance" class="page">
+          <div class="section-toolbar"><p class="muted">Manager-owned SSIDs are tracked against their last successfully verified desired state.</p><button id="refresh-compliance-button" class="secondary">Refresh</button></div>
+          <section class="panel">
+            <div class="table-wrap"><table><thead><tr><th>Access point</th><th>Profile</th><th>SSID</th><th>Revision</th><th>VLAN</th><th>Security</th><th>Status</th><th>Last verified</th></tr></thead><tbody id="compliance-table-body"></tbody></table></div>
+            <div id="compliance-empty" class="empty hidden"><h3>No manager-owned SSIDs</h3><p>Assignments appear after a deployment completes and verifies successfully.</p></div>
+          </section>
+        </section>
+
+        <section id="page-credentials" class="page">
+          <div class="section-toolbar"><p class="muted">Device passwords are encrypted with AES-256-GCM and never returned by the API.</p><button id="add-credential-button" class="primary">Add credential profile</button></div>
+          <section class="panel"><div class="table-wrap"><table><thead><tr><th>Name</th><th>Username</th><th>Protocol</th><th>REST TLS</th><th>Ports</th><th>Updated</th><th>Actions</th></tr></thead><tbody id="credential-table-body"></tbody></table></div></section>
+        </section>
+
+        <section id="page-backups" class="page">
+          <div class="section-toolbar"><p class="muted">Backups are encrypted at rest and integrity checked before export.</p></div>
+          <section class="panel"><div class="table-wrap"><table><thead><tr><th>AP</th><th>Created</th><th>Reason</th><th>Protocol</th><th>Size</th><th>SHA-256</th><th>Actions</th></tr></thead><tbody id="backup-table-body"></tbody></table></div></section>
+        </section>
+
+        <section id="page-jobs" class="page">
+          <div class="section-toolbar"><p class="muted">Durable PostgreSQL-backed work queue with retries, stage checkpoints, and sanitized errors.</p><button id="refresh-jobs-button" class="secondary">Refresh</button></div>
+          <section class="panel"><div class="table-wrap"><table><thead><tr><th>Created</th><th>Type</th><th>AP</th><th>Status</th><th>Attempt</th><th>Result / error</th></tr></thead><tbody id="job-table-body"></tbody></table></div></section>
+        </section>
+
+        <section id="page-audit" class="page">
+          <div class="section-toolbar"><p class="muted">Security and operational actions are recorded with actor, object, outcome, and timestamp.</p></div>
+          <section class="panel"><div class="table-wrap"><table><thead><tr><th>Time</th><th>Action</th><th>Actor</th><th>Object</th><th>Outcome</th><th>Details</th></tr></thead><tbody id="audit-table-body"></tbody></table></div></section>
+        </section>
+      </main>
+    </section>
+  </div>
+
+  <dialog id="add-ap-dialog">
+    <form id="add-ap-form" class="dialog-card">
+      <div class="dialog-heading"><div><p class="eyebrow">Import</p><h2>Add access point</h2></div><button type="button" class="icon-button" data-close="add-ap" aria-label="Close">×</button></div>
+      <p class="muted">The first job retrieves only public identity material. Credentials are withheld until an administrator approves the presented fingerprint.</p>
+      <label>Management IPv4 address<input id="ap-address" required inputmode="decimal" placeholder="10.40.10.21"></label>
+      <label>Display name <span class="optional">optional</span><input id="ap-name" maxlength="128" placeholder="BUF-AP-01"></label>
+      <label>Credential profile<select id="ap-credential" required></select></label>
+      <div class="callout"><strong>Target restriction</strong><span>Literal addresses only. The backend enforces the AP_ALLOWED_CIDRS allowlist.</span></div>
+      <p id="add-ap-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="add-ap">Cancel</button><button type="submit" class="primary">Probe identity</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="credential-dialog">
+    <form id="credential-form" class="dialog-card wide">
+      <div class="dialog-heading"><div><p class="eyebrow">Vault</p><h2>Add credential profile</h2></div><button type="button" class="icon-button" data-close="credential" aria-label="Close">×</button></div>
+      <div class="form-grid">
+        <label>Profile name<input id="credential-name" required maxlength="128" placeholder="Aruba production"></label>
+        <label>Username<input id="credential-username" required maxlength="128" autocomplete="off"></label>
+        <label class="span-2">Password<input id="credential-password" type="password" required maxlength="256" autocomplete="new-password"></label>
+        <label>Preferred protocol<select id="credential-protocol"><option value="auto">Auto: REST then SSH</option><option value="rest">REST only</option><option value="ssh">SSH only</option></select></label>
+        <label>REST TLS mode<select id="credential-tls-mode"><option value="tofu">Manual fingerprint trust</option><option value="strict">Public / enterprise CA validation</option></select></label>
+        <label>REST port<input id="credential-rest-port" type="number" min="1" max="65535" value="4343" required></label>
+        <label>SSH port<input id="credential-ssh-port" type="number" min="1" max="65535" value="22" required></label>
+      </div>
+      <p class="fine-print">Legacy TLS, SHA-1 key exchange, CBC, 3DES, and DSA are not enabled. Devices requiring them fail closed.</p>
+      <p id="credential-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="credential">Cancel</button><button type="submit" class="primary">Encrypt and save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="trust-dialog">
+    <form id="trust-form" class="dialog-card wide">
+      <div class="dialog-heading"><div><p class="eyebrow">Device identity</p><h2>Review and trust fingerprints</h2></div><button type="button" class="icon-button" data-close="trust" aria-label="Close">×</button></div>
+      <p class="muted">Verify these values against the AP label, console, or a trusted management station. Approval authorizes credential use only while the identity remains unchanged.</p>
+      <input id="trust-ap-id" type="hidden">
+      <label id="trust-rest-row" class="fingerprint-choice"><input id="trust-rest" type="checkbox"><span><strong>REST TLS certificate</strong><code id="trust-rest-fingerprint"></code><small id="trust-rest-subject"></small></span></label>
+      <label id="trust-ssh-row" class="fingerprint-choice"><input id="trust-ssh" type="checkbox"><span><strong>SSH host key</strong><code id="trust-ssh-fingerprint"></code><small id="trust-ssh-algorithm"></small></span></label>
+      <div class="warning-callout"><strong>Trust-on-first-use warning</strong><span>A first connection cannot prove AP identity by itself. Verify out-of-band before approval.</span></div>
+      <p id="trust-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="trust">Cancel</button><button type="submit" class="danger-safe">Trust selected identity and discover</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="details-dialog">
+    <div class="dialog-card extra-wide">
+      <div class="dialog-heading"><div><p class="eyebrow">Access point</p><h2 id="details-title">Details</h2></div><button type="button" class="icon-button" data-close="details" aria-label="Close">×</button></div>
+      <div id="details-grid" class="details-grid"></div>
+      <h3>Capabilities and collected metadata</h3>
+      <pre id="details-json" class="json-block"></pre>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="details">Close</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="wireless-dialog">
+    <form id="wireless-form" class="dialog-card extra-wide">
+      <div class="dialog-heading"><div><p class="eyebrow">Desired state</p><h2 id="wireless-dialog-title">Create wireless profile</h2></div><button type="button" class="icon-button" data-close="wireless" aria-label="Close">×</button></div>
+      <input id="wireless-id" type="hidden">
+      <div class="form-grid three-column">
+        <label>Profile name<input id="wireless-name" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,63}" placeholder="Corp-WiFi"></label>
+        <label>Broadcast SSID / ESSID<input id="wireless-essid" required maxlength="32" placeholder="Corp-WiFi"></label>
+        <label>Network type<select id="wireless-network-type"><option value="employee">Employee</option><option value="voice">Voice</option><option value="guest">Guest</option></select></label>
+        <label>Security<select id="wireless-security"><option value="wpa2-personal">WPA2-Personal</option><option value="wpa2-enterprise">WPA2-Enterprise</option><option value="open">Open</option></select></label>
+        <label id="wireless-passphrase-row">WPA2 passphrase<input id="wireless-passphrase" type="password" minlength="8" maxlength="63" autocomplete="new-password" placeholder="8–63 approved characters"></label>
+        <label id="wireless-auth-server-row" class="hidden">Authentication server profile<input id="wireless-auth-server" maxlength="64" placeholder="radius-primary"></label>
+        <label>VLAN ID<input id="wireless-vlan" type="number" min="1" max="4094" required value="110"></label>
+        <label>RF band<select id="wireless-band"><option value="all">2.4 + 5 GHz</option><option value="5">5 GHz</option><option value="2.4">2.4 GHz</option></select></label>
+        <label>Broadcast filter<select id="wireless-broadcast-filter"><option value="arp">ARP</option><option value="all">All</option><option value="unicast-arp-only">Unicast ARP only</option><option value="disabled">Disabled</option></select></label>
+        <label>DTIM period<input id="wireless-dtim" type="number" min="1" max="10" value="1" required></label>
+        <label>2.4 GHz minimum rate<select id="wireless-g-rate"><option>1</option><option>2</option><option>5</option><option>6</option><option>9</option><option>11</option><option selected>12</option><option>18</option><option>24</option><option>36</option><option>48</option><option>54</option></select></label>
+        <label>5 GHz minimum rate<select id="wireless-a-rate"><option>6</option><option>9</option><option selected>12</option><option>18</option><option>24</option><option>36</option><option>48</option><option>54</option></select></label>
+        <label>Maximum clients<input id="wireless-max-clients" type="number" min="1" max="100" value="64" required></label>
+        <label id="wireless-mdid-row" class="hidden">Mobility domain ID<input id="wireless-mdid" type="number" min="1" max="65535" placeholder="4096"></label>
+      </div>
+      <fieldset class="option-grid">
+        <legend>Wireless behavior</legend>
+        <label class="check-row"><input id="wireless-enabled" type="checkbox" checked><span>Profile enabled</span></label>
+        <label class="check-row"><input id="wireless-hidden" type="checkbox"><span>Hide SSID</span></label>
+        <label class="check-row"><input id="wireless-dot11k" type="checkbox" checked><span>802.11k neighbor reports</span></label>
+        <label class="check-row"><input id="wireless-dot11v" type="checkbox" checked><span>802.11v transition management</span></label>
+        <label class="check-row"><input id="wireless-dot11r" type="checkbox"><span>802.11r fast transition</span></label>
+        <label class="check-row"><input id="wireless-client-isolation" type="checkbox"><span>Deny inter-user bridging</span></label>
+        <label class="check-row"><input id="wireless-local-routing" type="checkbox"><span>Deny local routing</span></label>
+      </fieldset>
+      <div class="callout"><strong>Bounded configuration</strong><span>Only validated SSID fields are accepted. The UI and API do not expose arbitrary CLI execution.</span></div>
+      <p id="wireless-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="wireless">Cancel</button><button type="submit" class="primary">Save desired state</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="deployment-dialog">
+    <form id="deployment-form" class="dialog-card deployment-card">
+      <div class="dialog-heading"><div><p class="eyebrow">Controlled change</p><h2>Plan SSID deployment</h2></div><button type="button" class="icon-button" data-close="deployment" aria-label="Close">×</button></div>
+      <div class="deployment-layout">
+        <section class="deployment-controls">
+          <div class="form-grid">
+            <label>Wireless profile<select id="deployment-profile" required></select></label>
+            <label>Operation<select id="deployment-operation"><option value="apply">Create or update</option><option value="remove">Remove manager-owned SSID</option></select></label>
+            <label>Canary AP<select id="deployment-canary"><option value="">Required for multiple APs</option></select></label>
+            <label>Batch size<input id="deployment-batch-size" type="number" min="1" max="25" value="5" required></label>
+          </div>
+          <label class="check-row prominent"><input id="deployment-auto-rollback" type="checkbox" checked><span><strong>Automatic rollback</strong><small>Restore every changed target if any target fails.</small></span></label>
+          <div class="target-heading"><div><h3>Target APs</h3><p class="fine-print">Only online, trusted, cataloged standalone Instant AOS-8 devices in a reviewed firmware range are selectable. New models can be enabled through a hash-pinned catalog update when the API contract remains compatible.</p></div><button id="select-online-aps" type="button" class="link-button">Select online</button></div>
+          <div id="deployment-targets" class="target-list"></div>
+        </section>
+        <section class="deployment-preview">
+          <div class="preview-heading"><div><p class="eyebrow">Preflight</p><h3>Redacted preview</h3></div><span id="preview-status" class="status unknown">not run</span></div>
+          <div id="preview-summary" class="preview-summary"><p class="muted">Select a profile and targets, then run preview. The server checks trust, platform/firmware policy, profile compatibility, reachability, backup availability, ownership, drift, and active deployments.</p></div>
+          <div id="preview-target-list" class="preview-target-list"></div>
+        </section>
+      </div>
+      <p id="deployment-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="deployment">Cancel</button><button id="preview-deployment-button" type="button" class="secondary">Run preview</button><button id="queue-deployment-button" type="submit" class="primary" disabled>Queue deployment</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="deployment-details-dialog">
+    <div class="dialog-card deployment-card">
+      <div class="dialog-heading"><div><p class="eyebrow">Deployment record</p><h2 id="deployment-details-title">Deployment</h2></div><button type="button" class="icon-button" data-close="deployment-details" aria-label="Close">×</button></div>
+      <div id="deployment-details-grid" class="details-grid"></div>
+      <div class="table-wrap"><table><thead><tr><th>Order</th><th>AP</th><th>Role / wave</th><th>Status</th><th>Protocol</th><th>Backups</th><th>Error</th><th>Preview</th></tr></thead><tbody id="deployment-target-table-body"></tbody></table></div>
+      <pre id="deployment-verification-json" class="json-block"></pre>
+      <div class="dialog-actions"><button id="deployment-rollback-button" type="button" class="danger-safe hidden">Queue rollback</button><button type="button" class="secondary" data-close="deployment-details">Close</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="password-dialog">
+    <form id="password-form" class="dialog-card">
+      <div class="dialog-heading"><div><p class="eyebrow">Account security</p><h2>Change password</h2></div><button id="password-close" type="button" class="icon-button" data-close="password" aria-label="Close">×</button></div>
+      <p id="bootstrap-password-note" class="callout hidden"><strong>Bootstrap credential detected</strong><span>You must replace the bootstrap password before device-management functions are available.</span></p>
+      <label>Current password<input id="current-password" type="password" autocomplete="current-password" required maxlength="256"></label>
+      <label>New password<input id="new-password" type="password" autocomplete="new-password" required minlength="14" maxlength="256"></label>
+      <label>Confirm new password<input id="confirm-password" type="password" autocomplete="new-password" required minlength="14" maxlength="256"></label>
+      <p class="fine-print">Minimum 14 characters and at least three character classes. The username cannot appear in the password.</p>
+      <p id="password-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button id="password-cancel" type="button" class="secondary" data-close="password">Cancel</button><button type="submit" class="primary">Change password</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

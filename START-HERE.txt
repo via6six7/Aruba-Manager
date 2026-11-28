@@ -1,0 +1,55 @@
+ARUBA STANDALONE MANAGER INSTALLER v0.1.4.13-alpha.1
+PRODUCTION-CANDIDATE ALPHA
+
+1. Delete or rename every previously extracted installer folder.
+2. Extract this complete package to a new local folder.
+3. Run Verify-Package.ps1.
+4. Double-click Launch-ArubaManager-Installer.cmd.
+5. Do not disable Windows Defender, SmartScreen, or EDR.
+6. Confirm the Proxmox TLS certificate fingerprint out of band.
+7. Use a fresh staging VM and the default 4 vCPU, 8 GB RAM, 64 GB disk or larger.
+8. Save the recovery note immediately when the unique credentials appear.
+9. Keep the installer and Standard VGA console open until readiness succeeds.
+10. Change the one-time application password after the first login.
+
+THIS REPAIR
+- 2026-11-18 database repair (see HOTFIX-NOTES.md):
+  * secrets are owned by the container UID 65532 so PostgreSQL and the app can read them;
+  * the PostgreSQL image now defines UID 65532 so initdb can run;
+  * PostgreSQL now accepts SCRAM logins from the app containers (pg_hba rule).
+- Fixes the unwrapped Docker database startup command that starved the trusted heartbeat.
+- Bounds PostgreSQL creation, health waiting, migration, and application startup.
+- Emits actionable database/container diagnostics on failure.
+- Preserves a post-start failed VM for inspection while detaching secret media.
+- Includes exact-source Windows AMD64 and ARM64 executables.
+- Includes a deterministic, verified application payload archive.
+- Supports an optional verified container image bundle for the fastest first boot.
+- Streams large image bundles directly from read-only payload media.
+- Retains source-build fallback with immutable image locking.
+- Adds stricter input, archive, download, database, CSRF, and deployment-concurrency controls.
+
+NO SHARED DEFAULT CREDENTIALS
+- Web username: selected in the wizard.
+- Web password: unique generated one-time password; first login forces a change.
+- Linux username: selected in the wizard.
+- SSH: generated private key; SSH password authentication is disabled.
+- Standard VGA console: unique temporary console password.
+- Direct root login: disabled.
+
+AFTER A FIRST-BOOT FAILURE
+
+The installer now retains the VM for diagnostics after it has started. In Standard VGA:
+
+  sudo cloud-init status --long
+  sudo cat /var/lib/aruba-manager-installer/status.json
+  sudo tail -n 300 /var/log/aruba-manager-bootstrap.log
+  sudo tail -n 300 /var/log/cloud-init-output.log
+  sudo journalctl -u cloud-final -b --no-pager
+  cd /opt/aruba-manager && sudo docker compose ps -a
+  cd /opt/aruba-manager && sudo docker compose logs --no-color --timestamps --tail=300
+
+Do not delete the failed VM until the recovery note and logs are collected.
+
+This alpha is not Authenticode-signed and has not been live-tested in this audit
+environment against your Proxmox, Docker registry path, Windows EDR, or Aruba APs.
+Complete ACCEPTANCE-CHECKLIST.md before production use.

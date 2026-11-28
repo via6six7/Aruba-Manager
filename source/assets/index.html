@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Aruba Manager Guided Installer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+  <header>
+    <div class="brand"><div class="logo">A</div><div><strong>Aruba Standalone Manager</strong><span>One-click Proxmox installation</span></div></div>
+    <div class="version" id="versionLabel">v0.1.4.13-alpha.1</div>
+  </header>
+  <div class="body">
+    <aside>
+      <div class="step active" data-step="0"><b>1</b><span>Welcome</span></div>
+      <div class="step" data-step="1"><b>2</b><span>Authorize Proxmox</span></div>
+      <div class="step" data-step="2"><b>3</b><span>Confirm preparation</span></div>
+      <div class="step" data-step="3"><b>4</b><span>Virtual machine</span></div>
+      <div class="step" data-step="4"><b>5</b><span>Application</span></div>
+      <div class="step" data-step="5"><b>6</b><span>Final review</span></div>
+      <div class="step" data-step="6"><b>7</b><span>Install</span></div>
+      <div class="source-card">
+        <span class="eyebrow">AUTOMATED</span>
+        <strong>No Proxmox commands</strong>
+        <p>The wizard creates or reuses the approved staging resources after you confirm the plan. It uses only the certificate-pinned administrator session already in memory and closes it when finished.</p>
+      </div>
+    </aside>
+    <main>
+      <section class="panel show" data-panel="0">
+        <span class="eyebrow orange">GUIDED BOOTSTRAP INSTALLER</span>
+        <h1>Install Aruba Manager without copying commands</h1>
+        <p class="lead">The wizard prepares Proxmox, creates the VM, installs public dependencies, builds Aruba Manager from the verified application source included beside the installer, and erases the ephemeral Proxmox session automatically.</p>
+        <div class="grid three">
+          <article class="feature"><span class="icon">1</span><h3>Confirm identity</h3><p>Inspect and approve the Proxmox TLS certificate before credentials are sent.</p></article>
+          <article class="feature"><span class="icon">2</span><h3>Approve the plan</h3><p>Review the selected node, pool, storage, bridge, VM resources, and every persistent change before deployment.</p></article>
+          <article class="feature"><span class="icon">3</span><h3>Let the wizard work</h3><p>Deployment, health validation, failed-VM rollback, media cleanup, and session erasure run automatically.</p></article>
+        </div>
+        <div class="procedure-card">
+          <h3>What the installer will do for the operator</h3>
+          <div class="procedure-list">
+            <div><span>✓</span><p><strong>Verify the package and included application source</strong><small>No separate application URL or repository is requested.</small></p></div>
+            <div><span>✓</span><p><strong>Create or reuse a dedicated resource pool</strong><small>Default: ArubaManager.</small></p></div>
+            <div><span>✓</span><p><strong>Create or reuse a temporary staging datastore</strong><small>Default: aruba-stage on the selected node.</small></p></div>
+            <div><span>✓</span><p><strong>Use the confirmed administrator session directly</strong><small>No custom Proxmox roles, ACL entries, users, or API tokens are created.</small></p></div>
+            <div><span>✓</span><p><strong>Erase the session and roll back incomplete VMs</strong><small>Automatic after success, failure, cancellation, or installer exit.</small></p></div>
+          </div>
+        </div>
+        <div class="notice good"><strong>No local development stack required.</strong> The Windows computer does not need Python, Node.js, Docker Desktop, Go, PostgreSQL, or a Proxmox SDK.</div>
+        <details><summary>What will be downloaded from the internet?</summary><div class="details"><code id="ubuntuUrl"></code><p>A checksum-pinned Ubuntu 24.04 LTS cloud image. Inside the new VM, Ubuntu packages, Docker Engine/Compose, and public container bases are downloaded from their official repositories.</p></div></details>
+      </section>
+
+      <section class="panel" data-panel="1">
+        <span class="eyebrow orange">PROXMOX AUTHORIZATION</span>
+        <h1>Authorize the wizard once</h1>
+        <p class="lead">Use a Proxmox administrator account for this preparation step. The password and second factor are sent only to the confirmed Proxmox host and are not saved to disk.</p>
+        <div class="form-grid">
+          <label>Proxmox host or IP<input id="pveHost" value="pve01.example.net" autocomplete="off"></label>
+          <label>API port<input id="pvePort" type="number" value="8006"></label>
+          <div class="wide action-line"><button class="secondary" id="probeCert">Inspect server certificate</button><span id="certStatus" class="status muted">Not checked</span></div>
+          <div id="certBox" class="certificate wide hidden">
+            <div><span>SHA-256 fingerprint</span><code id="certFingerprint"></code></div>
+            <div><span>Subject</span><strong id="certSubject"></strong></div>
+            <div><span>Valid until</span><strong id="certExpiry"></strong></div>
+            <label class="check"><input type="checkbox" id="trustCert"> I confirmed this fingerprint with my Proxmox administrator or Proxmox console</label>
+          </div>
+          <label>Administrator username<input id="pveAdmin" value="root@pam" autocomplete="username"><small>Include the realm, such as root@pam or administrator@pve.</small></label>
+          <label>Administrator password<input id="pvePassword" type="password" autocomplete="current-password"></label>
+          <label>Second-factor type<select id="otpType"><option value="none">No second factor</option><option value="totp">TOTP code</option><option value="recovery">Recovery code</option></select></label>
+          <label id="otpLabel" class="hidden">Second-factor value<input id="pveOtp" type="password" autocomplete="one-time-code"></label>
+          <div class="wide action-line"><button class="secondary" id="adminLogin">Sign in and inspect Proxmox</button><span id="adminStatus" class="status muted">Not authorized</span></div>
+        </div>
+        <div class="notice warn"><strong>Ephemeral authorization only.</strong> The administrator password and second factor are cleared immediately after authentication. The certificate-pinned Proxmox ticket remains only in installer memory, is used for this deployment, and is erased when installation finishes or the wizard closes.</div>
+      </section>
+
+      <section class="panel" data-panel="2">
+        <span class="eyebrow orange">CONFIRM AUTOMATIC PREPARATION</span>
+        <h1>Review what the installer will change</h1>
+        <p class="lead">The installer has not created anything yet. Select the approved destination resources, then confirm the preparation plan.</p>
+        <div class="form-grid">
+          <label>Proxmox node<select id="node"><option value="">Authorize first</option></select></label>
+          <label>VM storage<select id="vmStorage"><option value="">Authorize first</option></select></label>
+          <label>Network bridge<select id="bridge"><option value="">Authorize first</option></select></label>
+          <label>VLAN ID<input id="vlan" type="number" value="0" min="0" max="4094"><small>Use 0 for untagged.</small></label>
+          <label>Resource pool<input id="pool" placeholder="Optional: ArubaManager"><small>Optional and blank by default to avoid unnecessary cluster configuration. Enter a name only when pool membership is required.</small></label>
+          <label>Authorization mode<input value="Ephemeral administrator session" disabled><small>No Proxmox roles, ACLs, users, or API tokens are created.</small></label>
+          <label>Staging datastore<input id="stageStorage" value="aruba-stage"></label>
+          <label>Staging directory<input id="stagePath" value="/var/lib/vz/aruba-stage"><small>Only used when the selected staging datastore does not already exist.</small></label>
+        </div>
+        <div class="procedure-card plan">
+          <h3>Confirmation page — actions the wizard will execute</h3>
+          <div class="procedure-list">
+            <div><span>1</span><p><strong>Make no cluster-wide access-control changes</strong><small>No custom roles, ACL entries, users, or API tokens are created. This avoids requiring Sys.Modify at the cluster root.</small></p></div>
+            <div><span>2</span><p><strong>Create or reuse the <em id="planPool">No pool requested</em> pool</strong><small>The pool is optional and remains for the installed VM when selected.</small></p></div>
+            <div><span>3</span><p><strong>Create or reuse the <em id="planStage">aruba-stage</em> datastore</strong><small>The datastore must support QCOW2 import and ISO content on the selected node.</small></p></div>
+            <div><span>4</span><p><strong>Use the confirmed administrator session for deployment</strong><small>The ticket for <em id="planAdmin">the authorized account</em> is kept only in installer memory and is never written to the VM, ISO, logs, or disk.</small></p></div>
+            <div><span>5</span><p><strong>Close and erase the session automatically</strong><small>The installer clears the ticket and CSRF material after success, failure, cancellation, or exit.</small></p></div>
+          </div>
+        </div>
+        <label class="check confirm"><input type="checkbox" id="confirmPrepare"> I approve the preparation actions shown above.</label>
+        <div id="prepareResult" class="prepare-result hidden"></div>
+      </section>
+
+      <section class="panel" data-panel="3">
+        <span class="eyebrow orange">VIRTUAL MACHINE</span><h1>Choose the VM resources and network</h1>
+        <div class="form-grid">
+          <label>VM ID<input id="vmid" type="number" placeholder="Automatic"></label>
+          <label>VM name<input id="vmName" value="aruba-manager"></label>
+          <label>vCPU<input id="cores" type="number" value="4" min="2"></label>
+          <label>Memory (MB)<input id="memory" type="number" value="8192" min="4096" step="1024"></label>
+          <label>Disk (GB)<input id="disk" type="number" value="64" min="32"></label>
+          <label>Time zone<input id="timezone" value="America/Los_Angeles"></label>
+          <label>Static IP / prefix<input id="vmIp" placeholder="10.20.30.40/24"></label>
+          <label>Gateway<input id="gateway" placeholder="10.20.30.1"></label>
+          <label>DNS servers<input id="dns" placeholder="10.20.1.10, 10.20.1.11"></label>
+          <label>DNS search domain<input id="searchDomain" placeholder="example.net"></label>
+          <label class="wide">Linux administrator<input id="linuxUser" value="arubaadmin"></label>
+          <label class="wide">SSH public-key file<input id="sshKey" placeholder="Generated automatically when this page opens"></label>
+          <div class="wide action-line"><button class="secondary" id="generateKey">Generate a new dedicated SSH key</button><span id="keyStatus" class="status muted">The wizard will generate one automatically if needed.</span></div>
+        <div class="notice good"><strong>Linux access:</strong> the VM uses the Linux administrator name shown above with SSH-key authentication only. A generated temporary console recovery password is created for recovery, while SSH password authentication remains disabled and direct root login is disabled. The generated private-key path is included in the recovery note.</div>
+        </div>
+      </section>
+
+      <section class="panel" data-panel="4">
+        <span class="eyebrow orange">ARUBA MANAGER</span><h1>Set application access and AP-management boundaries</h1>
+        <div class="form-grid">
+          <label>Application DNS name<input id="appHost" placeholder="aruba-manager.example.net"></label>
+          <label>HTTPS port<input id="httpsPort" type="number" value="8443"></label>
+          <label>Application administrator<input id="appAdmin" value="admin"></label>
+          <label>Management access CIDR<input id="adminCidr" placeholder="10.20.30.0/24"><small>Only this private source network can reach SSH and the GUI; it does not need to be the VM subnet.</small></label>
+          <label class="wide">AP-management CIDRs<textarea id="apCidrs" rows="4" placeholder="10.50.20.0/24&#10;10.50.21.0/24"></textarea><small>One private IPv4 CIDR per line.</small></label>
+        </div>
+        <div class="notice good"><strong>Application credentials:</strong> the username above is used for the web GUI. The installer generates a strong one-time password before VM creation, displays it on the installation page and at completion, and includes it in the recovery note. There is no shared default password. The first login requires an immediate password change.</div>
+        <div class="notice warn"><strong>Internet access during installation:</strong> the new VM must temporarily reach Canonical/Ubuntu repositories, Docker’s official repository, and public container registries over HTTPS. Runtime AP management can be isolated after installation.</div>
+      </section>
+
+      <section class="panel" data-panel="5">
+        <span class="eyebrow orange">FINAL REVIEW</span><h1>One final confirmation</h1><p class="lead">Proxmox preparation is complete. The next step creates and starts the Aruba Manager VM.</p>
+        <div id="review" class="review"></div>
+        <label class="check confirm"><input type="checkbox" id="confirmDeploy"> I approve creation of the VM, download of public dependencies, and automatic cleanup of temporary Proxmox access.</label>
+      </section>
+
+      <section class="panel" data-panel="6">
+        <span class="eyebrow orange">INSTALLATION</span><h1 id="installTitle">Ready to install</h1><p class="lead" id="installSubtitle">Keep this window open. The first run downloads dependencies and builds containers; live VM, network, and bootstrap stages will appear below.</p>
+        <div class="notice good"><strong>Credential policy:</strong> Web GUI = the administrator selected in step 5 plus a generated one-time password. Linux = the administrator selected in step 4 using the generated SSH key, plus a generated temporary console recovery password for Proxmox/noVNC recovery. SSH password login and root login are disabled.</div>
+        <div id="deploymentCredentials" class="credential-panel hidden">
+          <h2>Save deployment credentials now</h2>
+          <p>These are generated before VM creation so console recovery remains possible even if first boot or networking fails.</p>
+          <div class="credential-grid">
+            <div class="credential"><span>Application username</span><code id="deploymentAppUser"></code></div>
+            <div class="credential"><span>One-time application password</span><code id="deploymentAppPassword"></code></div>
+            <div class="credential"><span>Linux username</span><code id="deploymentLinuxUser"></code></div>
+            <div class="credential"><span>Temporary Linux console password</span><code id="deploymentLinuxPassword"></code></div>
+            <div class="credential wide"><span>SSH private key</span><code id="deploymentSSHKey"></code></div>
+          </div>
+          <button id="downloadRecoveryEarly" class="secondary">Save recovery note now</button>
+        </div>
+        <div class="progress-shell"><div class="progress-bar"><span id="progressFill"></span></div><div class="progress-meta"><strong id="phaseLabel">Waiting</strong><span id="percentLabel">0%</span></div></div>
+        <div id="log" class="log"></div>
+        <div id="cleanupAttention" class="notice warn hidden"><strong>Temporary access cleanup needs attention.</strong><p id="cleanupMessage"></p><button id="retryCleanup" class="secondary">Retry automatic cleanup</button></div>
+        <div id="success" class="success hidden"><div class="success-mark">✓</div><h2>Aruba Manager is ready</h2><p id="successUrl"></p><div class="credential"><span>One-time application administrator password</span><code id="successPassword"></code></div><div class="credential"><span>Temporary Linux console recovery password</span><code id="successLinuxPassword"></code></div><div id="cleanupSuccess" class="cleanup-state"></div><div class="action-line center"><button id="downloadRecovery" class="secondary">Save recovery note</button><button id="openProduct">Open Aruba Manager</button></div><p class="small">Change the password immediately. The recovery note contains the SSH key location and deployment record.</p></div>
+      </section>
+
+      <div class="footer"><button id="back" class="secondary hidden">Back</button><div class="spacer"></div><button id="next">Continue</button></div>
+    </main>
+  </div>
+</div>
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>
