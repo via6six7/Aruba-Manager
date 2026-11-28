@@ -36,6 +36,9 @@ x-app-build: &app-build
     APP_VERSION: "0.1.4.5"
     PYTHON_BUILD_IMAGE: ${PYTHON_BUILD_IMAGE:-cgr.dev/chainguard/python:latest-dev}
     PYTHON_RUNTIME_IMAGE: ${PYTHON_RUNTIME_IMAGE:-cgr.dev/chainguard/python:latest}
+  # Optional corporate CA for TLS-inspecting proxies; empty file means none.
+  secrets:
+    - build_ca
 
 x-app-security: &app-security
   read_only: true
@@ -187,6 +190,8 @@ secrets:
     file: ./secrets/tls.crt
   tls_key:
     file: ./secrets/tls.key
+  build_ca:
+    file: ./secrets/build_ca.pem
 
 volumes:
   postgres_data:

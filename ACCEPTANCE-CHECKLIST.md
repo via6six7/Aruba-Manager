@@ -1,4 +1,4 @@
-# v0.1.4.13-alpha.1 Production Acceptance Checklist
+# v0.1.4.14-alpha.1 Production Acceptance Checklist
 
 ## Package and Windows host
 
@@ -126,7 +126,7 @@
 - [ ] Back up PostgreSQL plus `/opt/aruba-manager/secrets`.
 - [ ] Restore both and confirm encrypted data remains decryptable.
 
-## v0.1.4.13-alpha.1 live regression acceptance
+## v0.1.4.14-alpha.1 live regression acceptance
 
 - [ ] Confirm the base package stage completes without installing `iptables-persistent` or `netfilter-persistent`.
 - [ ] Run `dpkg -l | grep -E 'iptables-persistent|netfilter-persistent'` and confirm no installed package is returned.
@@ -141,7 +141,7 @@
 - [ ] Confirm a database-health failure immediately includes Docker health output and timestamped database logs.
 
 
-## v0.1.4.13-alpha.1 performance acceptance
+## v0.1.4.14-alpha.1 performance acceptance
 
 - [ ] Record a source-build first boot and a prebuilt-image-bundle first boot on identical VM/storage/network settings.
 - [ ] Confirm packaged Windows executable launch avoids local Go download/build on both AMD64 and ARM64.

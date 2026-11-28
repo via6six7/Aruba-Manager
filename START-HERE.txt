@@ -1,4 +1,4 @@
-ARUBA STANDALONE MANAGER INSTALLER v0.1.4.13-alpha.1
+ARUBA STANDALONE MANAGER INSTALLER v0.1.4.14-alpha.1
 PRODUCTION-CANDIDATE ALPHA
 
 1. Delete or rename every previously extracted installer folder.
@@ -12,7 +12,26 @@ PRODUCTION-CANDIDATE ALPHA
 9. Keep the installer and Standard VGA console open until readiness succeeds.
 10. Change the one-time application password after the first login.
 
+CORPORATE NETWORKS (OUTBOUND PROXY / HTTPS INSPECTION)
+
+First boot downloads Ubuntu packages, Docker Engine, container base images, and
+Python packages. If the VM network reaches the internet only through a proxy,
+fill in the optional wizard fields:
+
+- Outbound HTTP proxy:  http://proxy.example.net:8080  (no credentials in the URL)
+- Proxy bypass list:    internal suffixes/CIDRs, e.g.  .corp.example.net, 10.0.0.0/8
+                        (loopback and the appliance's own IP/name are always added)
+- Corporate root CA:    PEM ("Base-64 encoded X.509") export of the root and issuing
+                        CA certificates. REQUIRED when the proxy inspects HTTPS,
+                        otherwise every download fails with a certificate error.
+
+The proxy is applied to apt, curl, Docker Engine, and image builds only. It is never
+set inside the application containers, so AP-management traffic stays direct.
+Required destinations: archive.ubuntu.com, security.ubuntu.com, download.docker.com,
+cgr.dev, pypi.org, files.pythonhosted.org.
+
 THIS REPAIR
+- v0.1.4.14-alpha.1: optional outbound proxy and corporate CA support (see HOTFIX-NOTES.md).
 - 2026-11-18 database repair (see HOTFIX-NOTES.md):
   * secrets are owned by the container UID 65532 so PostgreSQL and the app can read them;
   * the PostgreSQL image now defines UID 65532 so initdb can run;

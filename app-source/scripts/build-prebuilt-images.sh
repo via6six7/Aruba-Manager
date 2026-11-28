@@ -36,6 +36,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Optional corporate CA for building behind a TLS-inspecting proxy:
+#   BUILD_CA_FILE=/path/to/corporate-ca.pem ./scripts/build-prebuilt-images.sh
+mkdir -p secrets
+if [[ -n "${BUILD_CA_FILE:-}" ]]; then
+  install -m 0600 "$BUILD_CA_FILE" secrets/build_ca.pem
+elif [[ ! -e secrets/build_ca.pem ]]; then
+  install -m 0600 /dev/null secrets/build_ca.pem
+fi
+
 ./scripts/lock-images.sh
 docker compose config --quiet
 DOCKER_BUILDKIT=1 docker compose --progress plain build --pull db migrate

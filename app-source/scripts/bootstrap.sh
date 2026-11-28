@@ -33,6 +33,14 @@ print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('='))
 PY
 )"
 
+# Optional corporate CA used only while building the application image behind a
+# TLS-inspecting proxy (BuildKit secret "build_ca"). Compose requires the file to
+# exist; an empty file means "no extra CA".
+if [[ ! -e secrets/build_ca.pem ]]; then
+  : > secrets/build_ca.pem
+  chmod 600 secrets/build_ca.pem
+fi
+
 created_env=false
 if [[ ! -f .env ]]; then
   cp .env.example .env

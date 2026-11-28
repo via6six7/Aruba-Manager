@@ -57,6 +57,12 @@ type InstallRequest struct {
 	Cores            int           `json:"cores"`
 	MemoryMB         int           `json:"memory_mb"`
 	DiskGB           int           `json:"disk_gb"`
+	// Optional outbound proxy / corporate trust for the guest's first boot.
+	HTTPProxy         string   `json:"http_proxy"`
+	NoProxy           []string `json:"no_proxy"`
+	CACertificatePath string   `json:"ca_certificate_path"`
+	caBundlePEM       string
+	caBundleCount     int
 }
 
 type InstallResult struct {
@@ -258,6 +264,24 @@ func validateInstallRequest(req *InstallRequest) (net.IP, error) {
 	}
 	if _, err := readPublicKey(req.SSHPublicKeyPath); err != nil {
 		return nil, fmt.Errorf("SSH public key: %w", err)
+	}
+	proxyURL, err := normalizeProxyURL(req.HTTPProxy)
+	if err != nil {
+		return nil, err
+	}
+	req.HTTPProxy = proxyURL
+	noProxy, err := normalizeNoProxy(req.NoProxy)
+	if err != nil {
+		return nil, err
+	}
+	if len(noProxy) > 0 && req.HTTPProxy == "" {
+		return nil, fmt.Errorf("a proxy bypass list was provided without a proxy URL")
+	}
+	req.NoProxy = noProxy
+	req.CACertificatePath = strings.TrimSpace(req.CACertificatePath)
+	req.caBundlePEM, req.caBundleCount, err = loadCABundle(req.CACertificatePath)
+	if err != nil {
+		return nil, err
 	}
 	return vmIP, nil
 }
@@ -540,6 +564,11 @@ func (a *App) runInstall(ctx context.Context, req InstallRequest) (result *Insta
 	}
 	notify("prepare", "Preparing the verified Aruba Manager source and NoCloud first-boot configuration")
 	cfg := bootstrapConfig{SchemaVersion: 1, Release: appRelease, InstanceID: instanceID, AppHostname: req.AppHostname, AppIP: vmIP.String(), HTTPSPort: req.HTTPSPort, APAllowedCIDRs: req.APAllowedCIDRs, AdminAccessCIDR: req.AdminAccessCIDR, AdminUsername: req.AdminUsername, BootstrapPassword: password, Timezone: req.Timezone, GeneratedAt: time.Now().UTC().Format(time.RFC3339), StatusPort: statusPort, StatusToken: statusToken}
+	if req.HTTPProxy != "" {
+		cfg.HTTPProxy = req.HTTPProxy
+		cfg.NoProxy = guestNoProxy(vmIP.String(), req.AppHostname, req.NoProxy)
+	}
+	cfg.CABundlePEM = req.caBundlePEM
 	isoName := "aruba-manager-bootstrap-" + instanceID[:12] + ".iso"
 	isoPath := filepath.Join(a.tempDir, isoName)
 	defer os.Remove(isoPath)

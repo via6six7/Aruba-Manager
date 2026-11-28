@@ -10,7 +10,7 @@
 <div class="shell">
   <header>
     <div class="brand"><div class="logo">A</div><div><strong>Aruba Standalone Manager</strong><span>One-click Proxmox installation</span></div></div>
-    <div class="version" id="versionLabel">v0.1.4.13-alpha.1</div>
+    <div class="version" id="versionLabel">v0.1.4.14-alpha.1</div>
   </header>
   <div class="body">
     <aside>
@@ -115,6 +115,9 @@
           <label>Gateway<input id="gateway" placeholder="10.20.30.1"></label>
           <label>DNS servers<input id="dns" placeholder="10.20.1.10, 10.20.1.11"></label>
           <label>DNS search domain<input id="searchDomain" placeholder="example.net"></label>
+          <label class="wide">Outbound HTTP proxy (optional)<input id="httpProxy" placeholder="http://proxy.example.net:8080 — leave blank for direct internet access"></label>
+          <label class="wide">Proxy bypass list (optional)<input id="noProxy" placeholder=".corp.example.net, 10.0.0.0/8"></label>
+          <label class="wide">Corporate root CA file, PEM (optional)<input id="caBundle" placeholder="C:\certs\corporate-root-ca.pem — required when the proxy inspects HTTPS"></label>
           <label class="wide">Linux administrator<input id="linuxUser" value="arubaadmin"></label>
           <label class="wide">SSH public-key file<input id="sshKey" placeholder="Generated automatically when this page opens"></label>
           <div class="wide action-line"><button class="secondary" id="generateKey">Generate a new dedicated SSH key</button><span id="keyStatus" class="status muted">The wizard will generate one automatically if needed.</span></div>

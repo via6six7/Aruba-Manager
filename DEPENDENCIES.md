@@ -1,4 +1,4 @@
-# v0.1.4.13-alpha.1 Dependency Inventory
+# v0.1.4.14-alpha.1 Dependency Inventory
 
 ## Included in the operator package
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.4.5 — outbound proxy / corporate CA build support (2026-11-18)
+
+### Added
+
+- Optional BuildKit secret `build_ca` (`secrets/build_ca.pem`, empty means none):
+  the application image's builder stage appends it to its trust bundle so `pip`
+  works behind TLS-inspecting proxies. It is never written to an image layer and
+  is absent from the runtime image. `scripts/bootstrap.sh` creates the empty
+  file; `scripts/build-prebuilt-images.sh` accepts `BUILD_CA_FILE=...`.
+
 ## 0.1.4.5 — database first-boot repair (2026-11-18)
 
 Release number is unchanged because the packaged installer binaries pin it;
