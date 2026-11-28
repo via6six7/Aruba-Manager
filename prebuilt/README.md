@@ -17,7 +17,7 @@ The application archive contains exactly the files admitted by `app-source/SOURC
 
 ## Audit-build toolchain
 
-The included convenience executables were cross-compiled with Go 1.23.2, the toolchain available in the isolated audit environment. Rebuild them with the package-pinned Go 1.27.3 toolchain and apply Authenticode signing before production distribution. Their inclusion is intended to accelerate staging and regression testing, not to waive the release-toolchain gate.
+The corrected executables were cross-compiled with the package-pinned Go 1.27.3 toolchain (CGO disabled, trimmed paths). Build metadata identifies inspection-repair-20261114. They are unsigned; native Windows launch and live Proxmox deployment still require validation. See INSPECTION-REPAIR-REPORT.md for the current evidence.
 
 ## Optional release artifacts
 

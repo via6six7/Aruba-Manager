@@ -87,7 +87,7 @@ async function api(path, options = {}) {
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && state.csrf) headers.set('X-CSRF-Token', state.csrf);
   const response = await fetch(path, { ...options, method, headers, credentials: 'same-origin' });
-  if (response.status === 401) {
+  if (response.status === 401 && !['/api/v1/auth/login', '/api/v1/auth/change-password'].includes(path)) {
     showLogin();
     throw new Error('Your session expired. Sign in again.');
   }
@@ -149,6 +149,11 @@ function mapById(values) {
 function showLogin() {
   state.user = null;
   state.csrf = null;
+  $$('dialog[open]').forEach(dialog => dialog.close());
+  $$('input[type="password"]').forEach(input => { input.value = ''; });
+  state.aps = []; state.credentials = []; state.backups = [];
+  state.wirelessProfiles = []; state.deployments = []; state.assignments = [];
+  state.deploymentPreview = null; state.currentDeployment = null;
   $('#app-shell').classList.add('hidden');
   $('#login-view').classList.remove('hidden');
   if (state.pollTimer) window.clearInterval(state.pollTimer);
@@ -1401,6 +1406,9 @@ function handleContextAction() {
 }
 
 function wireEvents() {
+  $('#password-dialog').addEventListener('cancel', event => {
+    if (state.user?.must_change_password) event.preventDefault();
+  });
   $('#login-form').addEventListener('submit', handleLogin);
   $('#logout-button').addEventListener('click', logout);
   $('#nav').addEventListener('click', (event) => {

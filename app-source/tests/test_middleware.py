@@ -86,3 +86,26 @@ def test_security_headers_are_added():
     assert "default-src 'self'" in headers["content-security-policy"]
     assert headers["cache-control"] == "no-store"
     assert headers["strict-transport-security"].startswith("max-age=")
+
+
+def test_receive_after_body_waits_for_transport_disconnect():
+    async def run():
+        messages = iter([
+            {"type": "http.request", "body": b"ab", "more_body": False},
+            {"type": "http.disconnect"},
+        ])
+
+        async def receive():
+            await asyncio.sleep(0)
+            return next(messages)
+
+        async def app(scope, replay_receive, send):
+            assert (await replay_receive())["body"] == b"ab"
+            assert (await replay_receive())["type"] == "http.disconnect"
+
+        async def send(message):
+            pass
+
+        await MaxBodySizeMiddleware(app, 4)({"type": "http", "headers": []}, receive, send)
+
+    asyncio.run(run())

@@ -176,19 +176,21 @@ required = [
     Path("secrets/tls.crt"),
     Path("secrets/tls.key"),
 ]
-CONTAINER_UID = 65532
 for path in required:
     if not path.is_file() or path.stat().st_size == 0:
         raise SystemExit(f"preflight failed: required secret is missing or empty: {path}")
     private_mode(path)
-    # Compose bind-mounts file secrets with host ownership; containers run as
-    # UID 65532 and cannot read root-owned 0600 files. Enforced on the appliance
-    # (root) path; developer verification runs unprivileged and cannot chown.
-    if os.geteuid() == 0 and path.stat().st_uid != CONTAINER_UID:
+    if path.is_symlink() or path.stat().st_uid != 65532:
         raise SystemExit(
-            f"preflight failed: {path} is owned by UID {path.stat().st_uid}; containers run as "
-            f"UID {CONTAINER_UID} and cannot read it. Run: chown {CONTAINER_UID}:{CONTAINER_UID} secrets/*"
+            f"preflight failed: {path} must be a regular private file owned by container UID 65532; "
+            "run sudo ./scripts/prepare-compose-secrets.sh"
         )
+
+secret_dir = Path("secrets")
+if secret_dir.is_symlink() or not secret_dir.is_dir():
+    raise SystemExit("preflight failed: unsafe secrets directory")
+if secret_dir.stat().st_uid != 0 or stat.S_IMODE(secret_dir.stat().st_mode) != 0o700:
+    raise SystemExit("preflight failed: secrets directory must be root-owned with mode 0700")
 
 print("environment and secret-permission preflight: passed")
 PY

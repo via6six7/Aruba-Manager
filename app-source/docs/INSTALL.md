@@ -167,3 +167,17 @@ nano /secure-review/operator-catalog.json
 ./scripts/preflight.sh
 docker compose up -d --no-build --force-recreate migrate api worker
 ```
+
+### Docker Compose file-backed secrets (required for non-root containers)
+
+After creating or rotating secrets, execute as root from the extracted app root:
+
+```bash
+sudo ./scripts/prepare-compose-secrets.sh
+./scripts/preflight.sh
+```
+
+Docker Compose file-backed secrets preserve host UID/mode. This installer runs
+containers as UID 65532. Do not `chmod 644` credentials or edit Compose to run
+containers as root. The one-click installer performs this automatically and
+probes both database and migration container secret mounts before startup.

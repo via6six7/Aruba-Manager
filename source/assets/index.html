@@ -35,16 +35,16 @@
         <div class="grid three">
           <article class="feature"><span class="icon">1</span><h3>Confirm identity</h3><p>Inspect and approve the Proxmox TLS certificate before credentials are sent.</p></article>
           <article class="feature"><span class="icon">2</span><h3>Approve the plan</h3><p>Review the selected node, pool, storage, bridge, VM resources, and every persistent change before deployment.</p></article>
-          <article class="feature"><span class="icon">3</span><h3>Let the wizard work</h3><p>Deployment, health validation, failed-VM rollback, media cleanup, and session erasure run automatically.</p></article>
+          <article class="feature"><span class="icon">3</span><h3>Let the wizard work</h3><p>Deployment, health validation, failed-VM diagnostics, media cleanup, and session erasure run automatically.</p></article>
         </div>
         <div class="procedure-card">
           <h3>What the installer will do for the operator</h3>
           <div class="procedure-list">
             <div><span>✓</span><p><strong>Verify the package and included application source</strong><small>No separate application URL or repository is requested.</small></p></div>
-            <div><span>✓</span><p><strong>Create or reuse a dedicated resource pool</strong><small>Default: ArubaManager.</small></p></div>
+            <div><span>✓</span><p><strong>Create or reuse a dedicated resource pool</strong><small>Optional; blank by default.</small></p></div>
             <div><span>✓</span><p><strong>Create or reuse a temporary staging datastore</strong><small>Default: aruba-stage on the selected node.</small></p></div>
             <div><span>✓</span><p><strong>Use the confirmed administrator session directly</strong><small>No custom Proxmox roles, ACL entries, users, or API tokens are created.</small></p></div>
-            <div><span>✓</span><p><strong>Erase the session and roll back incomplete VMs</strong><small>Automatic after success, failure, cancellation, or installer exit.</small></p></div>
+            <div><span>✓</span><p><strong>Erase the session and clean up incomplete deployments</strong><small>VMs that have started are retained after failure for diagnostics. Temporary media and session material are cleaned up automatically.</small></p></div>
           </div>
         </div>
         <div class="notice good"><strong>No local development stack required.</strong> The Windows computer does not need Python, Node.js, Docker Desktop, Go, PostgreSQL, or a Proxmox SDK.</div>
@@ -115,9 +115,6 @@
           <label>Gateway<input id="gateway" placeholder="10.20.30.1"></label>
           <label>DNS servers<input id="dns" placeholder="10.20.1.10, 10.20.1.11"></label>
           <label>DNS search domain<input id="searchDomain" placeholder="example.net"></label>
-          <label class="wide">Outbound HTTP proxy (optional)<input id="httpProxy" placeholder="http://proxy.example.net:8080 — leave blank for direct internet access"></label>
-          <label class="wide">Proxy bypass list (optional)<input id="noProxy" placeholder=".corp.example.net, 10.0.0.0/8"></label>
-          <label class="wide">Corporate root CA file, PEM (optional)<input id="caBundle" placeholder="C:\certs\corporate-root-ca.pem — required when the proxy inspects HTTPS"></label>
           <label class="wide">Linux administrator<input id="linuxUser" value="arubaadmin"></label>
           <label class="wide">SSH public-key file<input id="sshKey" placeholder="Generated automatically when this page opens"></label>
           <div class="wide action-line"><button class="secondary" id="generateKey">Generate a new dedicated SSH key</button><span id="keyStatus" class="status muted">The wizard will generate one automatically if needed.</span></div>

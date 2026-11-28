@@ -1,43 +1,5 @@
 # Changelog
 
-## 0.1.4.5 — outbound proxy / corporate CA build support (2026-11-18)
-
-### Added
-
-- Optional BuildKit secret `build_ca` (`secrets/build_ca.pem`, empty means none):
-  the application image's builder stage appends it to its trust bundle so `pip`
-  works behind TLS-inspecting proxies. It is never written to an image layer and
-  is absent from the runtime image. `scripts/bootstrap.sh` creates the empty
-  file; `scripts/build-prebuilt-images.sh` accepts `BUILD_CA_FILE=...`.
-
-## 0.1.4.5 — database first-boot repair (2026-11-18)
-
-Release number is unchanged because the packaged installer binaries pin it;
-only application-source files were modified.
-
-### Fixed
-
-- **Secrets unreadable in every container.** Compose file secrets are bind mounts
-  that keep host ownership; `uid`/`gid`/`mode` are ignored outside Swarm. The
-  secrets were `root:root 0600` while all containers run as `65532:65532`, so the
-  database exited with "missing admin password secret" and restarted forever.
-  `scripts/bootstrap.sh` and `scripts/rotate-bootstrap-secret.sh` now hand the
-  files to `65532:65532` (mode stays 0600) and `scripts/preflight.sh` fails early,
-  with the fix command, when running as root and ownership is wrong.
-- **`initdb` aborted for UID 65532.** The Chainguard/Wolfi PostgreSQL image only
-  defines `postgres` (UID 70); `initdb` exits with "could not look up effective
-  user ID 65532". `db/Dockerfile` now registers the `arubadb` (65532) identity.
-- **Application containers rejected by PostgreSQL.** `initdb` only authorizes
-  loopback TCP clients, so `migrate`, `api`, and `worker` received
-  "no pg_hba.conf entry" even though the `pg_isready` health check reported
-  healthy. The entrypoint now maintains a managed rule
-  (`host <db> <app-role> samenet scram-sha-256`) on every start, which also
-  repairs data directories created by the earlier entrypoint. The superuser
-  remains local-only and the application role is limited to its own database.
-- Socket and lock file pinned to the writable `/tmp` tmpfs; actionable errors for
-  missing/unreadable/empty secrets and missing passwd entries; explicit
-  `public` schema ownership for pre-15 PostgreSQL majors.
-
 ## 0.1.4.5 — 2026-11-10
 
 ### Changed

@@ -38,7 +38,7 @@ func (a *App) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
-	ch := a.addSubscriber()
+	ch := a.subscribeWithSnapshot()
 	defer a.removeSubscriber(ch)
 	raw, _ := json.Marshal(Event{Type: "connected", Message: "Installer event stream connected", Timestamp: time.Now().UTC().Format(time.RFC3339Nano)})
 	fmt.Fprintf(w, "data: %s\n\n", raw)
@@ -78,6 +78,7 @@ func (a *App) handleQuit(w http.ResponseWriter, r *http.Request) {
 	}
 	a.lastResult = nil
 	a.pendingResult = nil
+	a.lastInstallEvent = Event{}
 	prep := a.prepared
 	running := a.install != nil && a.install.running
 	a.mu.Unlock()

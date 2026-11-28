@@ -1,35 +1,11 @@
-ARUBA MANAGER v0.1.4.13-alpha.1 AUDIT VALIDATION RESULTS
-Generated: 2026-11-10
-Embedded application: v0.1.4.5
-
-PASSED
-- gofmt across installer source
-- go test ./... (63 Go test functions)
-- go vet ./...
-- clean application migration chain 0001 -> 0002 -> 0003
-- pytest: 59 passed
-- Python compileall for application and Alembic code
-- Bash syntax for every app-source/scripts/*.sh
-- POSIX sh syntax for db/entrypoint.sh
-- JavaScript syntax for installer UI, application UI, and QA smoke script
-- installer UI smoke workflow: UI_SMOKE_PASS
-- Compose/catalog static policy validation
-- browser unsafe-API static gate
-- embedded application SHA-256 manifest verification
-- deterministic application archive membership and SHA-256 verification
-- Windows AMD64 PE machine verification (0x8664)
-- Windows ARM64 PE machine verification (0xAA64)
-- exact-source fingerprint verification for both packaged executables
-- convenience Windows binaries built with local Go 1.23.2 (staging only)
-
-NOT AVAILABLE IN THE AUDIT ENVIRONMENT
-- Docker/BuildKit/Compose runtime
-- Proxmox VE API and storage
-- Windows/PowerShell/Defender/SmartScreen
-- approved Go 1.27.3 release-toolchain rebuild
-- organization Authenticode certificate
-- internet/registry access
-- physical Aruba APs
-
-The unavailable checks remain mandatory environment acceptance gates. They are
-not represented as passed by this file.
+Current correction: inspection-repair-20261114
+Backend isolated root suite: 64 passed, 0 skipped; one dependency deprecation warning.
+Unprivileged release checks: 62 passed, 2 root-only tests skipped; catalog, Compose/static and syntax checks passed.
+Root bootstrap/preflight/overlay/secret-rotation stage: passed in isolated container.
+Installer: go test -race ./... and go vet ./... passed.
+Original-vs-corrected browser regressions: original fails all 5; corrected passes all 5.
+Real HTTPS product flow and 40 responsive checks: passed; no browser page errors.
+Windows AMD64/ARM64 executables cross-compiled with Go 1.27.3.
+Application source archive and package checksums rebuilt and verified.
+Native Windows, live Proxmox, production container startup and real Aruba APs remain untested.
+See INSPECTION-REPAIR-REPORT.md for details.

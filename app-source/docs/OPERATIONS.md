@@ -64,35 +64,6 @@ chmod 600 /secure-backups/aruba-manager/*
 
 The master key is required to decrypt credentials, AP backups, PSKs, and rollback state. Protect it separately from the database dump while ensuring both can be recovered together.
 
-## Secret file ownership
-
-Docker Compose mounts each file in `secrets/` into the containers as a bind mount
-that keeps the host owner and mode. All containers run as UID/GID `65532`, so the
-files must stay owned by `65532:65532` with mode `0600`. After restoring or
-editing any secret as root, re-apply:
-
-```bash
-sudo chown 65532:65532 secrets/*
-sudo chmod 600 secrets/*
-./scripts/preflight.sh
-```
-
-Symptoms of wrong ownership: the `db` container restarts with
-`... secret ... is not readable by UID 65532`, or `migrate`/`api` exit with
-`required secret file is unavailable`.
-
-## Database connectivity troubleshooting
-
-```bash
-docker compose logs --no-color --tail=200 db
-docker compose exec db grep -A2 'BEGIN aruba-manager' /var/lib/postgresql/data/pg_hba.conf
-```
-
-`no pg_hba.conf entry for host` in the `migrate` log means the database was
-started by an entrypoint older than the 2026-11-18 repair; recreating the `db`
-container with the current image adds the managed access rule automatically
-without reinitializing data.
-
 ## Restore drill
 
 ```bash

@@ -23,7 +23,7 @@ Without the container-image bundle, first boot securely builds the application i
 
 ## Toolchain qualification
 
-The convenience binaries in this audit archive were produced with the locally available Go 1.23.2 toolchain. They are suitable for staging the repaired workflow, but that compiler is not the package's approved release toolchain. Before production distribution, rebuild both architectures with the checksum-pinned Go 1.27.3 toolchain on an approved release host, rerun the test/vet/package gates, update the source fingerprints and package manifest, and Authenticode-sign the executables.
+The convenience binaries in this repaired audit archive were rebuilt from the repaired source with the locally available Go 1.23.2 toolchain. They are suitable for staging the repaired workflow, but that compiler is not the package's approved release toolchain. Before production distribution, rebuild both architectures with the checksum-pinned Go 1.27.3 toolchain on an approved release host, rerun the test/vet/package gates, update the source fingerprints and package manifest, and Authenticode-sign the executables.
 
 The package retains the Go 1.27.3 AMD64 source-build fallback. This environment had no network access and could not retrieve that toolchain independently.
 

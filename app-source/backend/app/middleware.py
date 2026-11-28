@@ -58,7 +58,11 @@ class MaxBodySizeMiddleware:
                 message = messages[index]
                 index += 1
                 return message
-            return {"type": "http.request", "body": b"", "more_body": False}
+            # Once the buffered body is consumed, preserve the transport's
+            # disconnect/wait semantics. FileResponse listens for disconnects;
+            # synthesizing endless empty requests makes that loop spin without
+            # yielding and starves every connection on the server.
+            return await receive()
 
         await self.app(scope, replay_receive, send)
 

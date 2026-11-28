@@ -11,19 +11,10 @@ WORKDIR /build
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_INPUT=1
 COPY requirements.lock /build/requirements.lock
-# Optional corporate CA (BuildKit secret "build_ca") for networks whose proxy
-# re-signs TLS. It extends, not replaces, the image's trust bundle, exists only
-# for this RUN step, and is never written to any image layer.
-RUN --mount=type=secret,id=build_ca,required=false \
-    if [ -s /run/secrets/build_ca ]; then \
-        cat /etc/ssl/certs/ca-certificates.crt /run/secrets/build_ca > /tmp/build-ca-bundle.pem \
-        && export PIP_CERT=/tmp/build-ca-bundle.pem SSL_CERT_FILE=/tmp/build-ca-bundle.pem; \
-    fi \
-    && python -m venv /venv \
+RUN python -m venv /venv \
     && /venv/bin/python -m pip install -r /build/requirements.lock \
     && /venv/bin/python -m pip check \
-    && find /venv -type d -name __pycache__ -prune -exec rm -rf '{}' + \
-    && rm -f /tmp/build-ca-bundle.pem
+    && find /venv -type d -name __pycache__ -prune -exec rm -rf '{}' +
 
 FROM ${PYTHON_RUNTIME_IMAGE} AS runtime
 ARG APP_VERSION

@@ -117,13 +117,15 @@ assert "aquasecurity/trivy-action@0" not in workflow
 print("compose and release static validation: passed")
 PYSTATIC
 
+if (( EUID == 0 )); then
 preflight_root="$workdir/preflight-project"
 mkdir -p "$preflight_root/scripts" "$preflight_root/secrets" "$preflight_root/platforms"
 cp .env.example "$preflight_root/.env.example"
 cp platforms/operator-catalog.example.json "$preflight_root/platforms/"
 cp scripts/bootstrap.sh scripts/preflight.sh scripts/rotate-bootstrap-secret.sh \
-   scripts/install-platform-overlay.sh scripts/remove-platform-overlay.sh \
+   scripts/prepare-compose-secrets.sh scripts/install-platform-overlay.sh scripts/remove-platform-overlay.sh \
   "$preflight_root/scripts/"
+chmod 0750 "$preflight_root"/scripts/*.sh
 (
   cd "$preflight_root"
   APP_HOSTNAME=aruba-manager.example.net \
@@ -153,6 +155,10 @@ PYENV
   [[ -n "$after" && "$before" != "$after" ]]
 )
 echo "bootstrap, preflight, and bootstrap-secret rotation validation: passed"
+
+else
+  echo "SKIP: bootstrap/preflight/rotation integration requires Linux root for real UID 65532 ownership; run sudo --preserve-env=PATH ./scripts/verify.sh in an isolated test environment." >&2
+fi
 
 if command -v docker >/dev/null; then
   docker compose config --quiet

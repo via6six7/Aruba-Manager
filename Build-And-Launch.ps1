@@ -13,13 +13,13 @@ $GoVersion = '1.27.3'
 $GoSHA256Amd64 = 'f26081f438319757f8a1b46d7d0b2c5ec7583d4038e485e0aa725cfde7885fff'
 
 function Get-SourceFingerprint {
-    $files = @(Get-ChildItem -LiteralPath $SourcePath -Recurse -File |
+    [string[]]$relativePaths = @(Get-ChildItem -LiteralPath $SourcePath -Recurse -File |
         Where-Object { $_.FullName -notmatch '[\\/]embedded[\\/]' } |
-        Sort-Object FullName)
-    $files += Get-Item -LiteralPath (Join-Path $AppSourcePath 'SOURCE-MANIFEST.sha256')
-    $lines = foreach ($file in $files) {
-        $relative = $file.FullName.Substring($PackageRoot.Length).TrimStart('\').Replace('\','/')
-        $fileHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        ForEach-Object { $_.FullName.Substring($PackageRoot.Length).TrimStart('\').Replace('\','/') })
+    [Array]::Sort($relativePaths, [StringComparer]::Ordinal)
+    $relativePaths += 'app-source/SOURCE-MANIFEST.sha256'
+    $lines = foreach ($relative in $relativePaths) {
+        $fileHash = (Get-FileHash -LiteralPath (Join-Path $PackageRoot $relative) -Algorithm SHA256).Hash.ToLowerInvariant()
         "$relative`t$fileHash"
     }
     $bytes = [Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))

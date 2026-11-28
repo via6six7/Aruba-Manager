@@ -61,14 +61,15 @@ type App struct {
 	listener     net.Listener
 	server       *http.Server
 
-	mu            sync.Mutex
-	subscribers   map[chan Event]struct{}
-	install       *installProcess
-	lastResult    *InstallResult
-	pendingResult *InstallResult
-	adminSession  *adminSession
-	prepared      *preparedEnvironment
-	shuttingDown  bool
+	mu               sync.Mutex
+	subscribers      map[chan Event]struct{}
+	install          *installProcess
+	lastResult       *InstallResult
+	pendingResult    *InstallResult
+	lastInstallEvent Event
+	adminSession     *adminSession
+	prepared         *preparedEnvironment
+	shuttingDown     bool
 
 	// Test hooks are nil in production. They allow the regression suite to run
 	// the complete deployment state machine without contacting Canonical or a
@@ -116,6 +117,9 @@ func (a *App) publish(ev Event) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if ev.Type == "progress" || ev.Type == "failed" {
+		a.lastInstallEvent = ev
+	}
 	for ch := range a.subscribers {
 		select {
 		case ch <- ev:
@@ -129,6 +133,34 @@ func (a *App) addSubscriber() chan Event {
 	a.mu.Lock()
 	a.subscribers[ch] = struct{}{}
 	a.mu.Unlock()
+	return ch
+}
+
+// Register and capture state under the same lock so reconnecting clients see
+// the snapshot before any later live event. Credentials stay in process memory.
+func (a *App) subscribeWithSnapshot() chan Event {
+	ch := make(chan Event, 128)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.subscribers[ch] = struct{}{}
+	if a.install == nil && a.pendingResult == nil && a.lastResult == nil {
+		return ch
+	}
+	var result *InstallResult
+	if a.lastResult != nil {
+		copy := *a.lastResult
+		copy.Notes = append([]string(nil), copy.Notes...)
+		result = &copy
+	} else if a.pendingResult != nil {
+		copy := *a.pendingResult
+		copy.Notes = append([]string(nil), copy.Notes...)
+		result = &copy
+	}
+	ch <- Event{Type: "snapshot", Data: map[string]any{
+		"running": a.install != nil && a.install.running,
+		"result":  result,
+		"event":   a.lastInstallEvent,
+	}, Timestamp: time.Now().UTC().Format(time.RFC3339Nano)}
 	return ch
 }
 func (a *App) removeSubscriber(ch chan Event) {
