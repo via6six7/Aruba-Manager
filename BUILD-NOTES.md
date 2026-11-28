@@ -1,6 +1,34 @@
-# v0.1.4.14-alpha.1 Engineering Build Notes
+# v0.1.5.1-alpha.2 Engineering Build Notes
 
 ## Repair objective
+
+A live install of v0.1.4.14-alpha.1 reported success, yet the web GUI never loaded.
+The cause was an application bug that froze the API on the first request for a
+static GUI file, and an acceptance gate (a JSON `/readyz` check) that could not see
+it. This release fixes the bug and tightens every install-acceptance check so the
+same class of failure cannot pass installation. Details: `HOTFIX-NOTES.md`.
+
+## Build facts for this package
+
+- Installer executables were cross-compiled on 2026-11-20 from this package's
+  `source/` with Go 1.27.3 (linux/amd64 host toolchain from go.dev; archive SHA-256
+  checked against go.dev's published value, and go.dev's Windows archive hash
+  equals the pin in `Build-And-Launch.ps1` / `admin/Build-Installer.ps1`).
+- Flags: `CGO_ENABLED=0 GOOS=windows GOARCH={amd64,arm64} go build -trimpath
+  -buildvcs=false -ldflags "-s -w -H=windowsgui -X main.version=0.1.5.1-alpha.2
+  -X main.commit=packaged-prebuilt"` (the package's own source-fallback recipe).
+- `gofmt` clean; `go vet` clean for linux/amd64, windows/amd64, windows/arm64.
+- Executables are not Authenticode-signed and were not built on an approved release
+  host.
+- The embedded application release is still `0.1.4.5`; only application-source files
+  changed (see `app-source/CHANGELOG.md`).
+- The v0.1.4.14-alpha.1 executables could not be reproduced bit-for-bit from that
+  package's source (the original `main.commit` value is not recorded in the
+  executable), so provenance of those older binaries is not independently confirmed.
+
+## Carried forward from v0.1.4.14-alpha.1
+
+### Repair objective (v0.1.4.14-alpha.1)
 
 This release was produced after two live first-boot failures: PostgreSQL never reached healthy, and a later attempt was stopped because the `services` stage emitted no trusted heartbeat for more than 15 minutes. The repair audited the Windows installer, ISO generation, cloud-init/bootstrap script, Docker Compose stack, database entrypoint, Python API/worker, static UI, shell tooling, tests, and package-integrity chain.
 

@@ -1025,6 +1025,70 @@ func waitForApplication(ctx context.Context, ip string, port int, instance, rele
 	})
 }
 
+// guiPageMarker is text that the packaged single-page GUI (its <title>) always contains.
+const guiPageMarker = "Aruba Standalone Manager"
+
+// readyPollInterval is how often the external wait re-probes the appliance.
+// It is a variable only so tests do not have to sleep for real intervals.
+var readyPollInterval = 8 * time.Second
+
+func fetchForReadiness(ctx context.Context, client *http.Client, target string, limit int64) (int, string, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	if err != nil {
+		return resp.StatusCode, resp.Header.Get("Content-Type"), raw, err
+	}
+	return resp.StatusCode, resp.Header.Get("Content-Type"), raw, nil
+}
+
+func readyzMatches(status int, raw []byte, release, instance string) bool {
+	if status != http.StatusOK {
+		return false
+	}
+	var body map[string]any
+	return json.Unmarshal(raw, &body) == nil && body["status"] == "ready" && body["version"] == release && body["instance_id"] == instance
+}
+
+// probeApplicationReady is the external acceptance probe for a freshly installed
+// appliance. A JSON /readyz alone is not sufficient: in v0.1.4.14 the API answered
+// /readyz correctly while the first request for the static GUI froze the whole
+// process. The appliance is therefore accepted only if /readyz matches this
+// deployment, the GUI page itself is served, and /readyz still answers afterwards.
+//
+// reachable reports whether the first request completed at the transport level;
+// guiProblem is non-empty when /readyz matched but the GUI acceptance check failed.
+func probeApplicationReady(ctx context.Context, client *http.Client, baseURL, release, instance string) (reachable, ready bool, guiProblem string) {
+	status, _, raw, err := fetchForReadiness(ctx, client, baseURL+"/readyz", 1<<20)
+	if err != nil && status == 0 {
+		return false, false, ""
+	}
+	if err != nil || !readyzMatches(status, raw, release, instance) {
+		return true, false, ""
+	}
+	status, contentType, page, err := fetchForReadiness(ctx, client, baseURL+"/", 4<<20)
+	switch {
+	case err != nil:
+		return true, false, fmt.Sprintf("GET / failed: %v", err)
+	case status != http.StatusOK:
+		return true, false, fmt.Sprintf("GET / returned HTTP %d", status)
+	case !strings.Contains(strings.ToLower(contentType), "text/html") || !strings.Contains(string(page), guiPageMarker):
+		return true, false, "GET / did not return the Aruba Manager GUI page"
+	}
+	status, _, raw, err = fetchForReadiness(ctx, client, baseURL+"/readyz", 1<<20)
+	if err != nil || !readyzMatches(status, raw, release, instance) {
+		return true, false, "/readyz stopped answering after the GUI page was requested"
+	}
+	return true, true, ""
+}
+
 func tcpReachable(ctx context.Context, address string, timeout time.Duration) bool {
 	dialer := net.Dialer{Timeout: timeout}
 	conn, err := dialer.DialContext(ctx, "tcp", address)
@@ -1193,7 +1257,9 @@ func waitForApplicationDetailed(ctx context.Context, client pveOperator, node st
 	defer readyTransport.CloseIdleConnections()
 	defer statusTransport.CloseIdleConnections()
 
-	readyURL := fmt.Sprintf("https://%s:%d/readyz", ip, port)
+	baseURL := fmt.Sprintf("https://%s:%d", ip, port)
+	readyURL := baseURL + "/readyz"
+	lastGUIProblem := ""
 	started := time.Now()
 	lastMessage := ""
 	lastStage := ""
@@ -1263,24 +1329,19 @@ func waitForApplicationDetailed(ctx context.Context, client pveOperator, node st
 			}
 		}
 
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, readyURL, nil)
-		resp, err := readyClient.Do(req)
-		if err == nil {
+		reachable, ready, guiProblem := probeApplicationReady(ctx, readyClient, baseURL, release, instance)
+		if reachable {
 			httpsSeen = true
-			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				var body map[string]any
-				if json.Unmarshal(raw, &body) == nil && body["status"] == "ready" && body["version"] == release && body["instance_id"] == instance {
-					readySuccesses++
-				} else {
-					readySuccesses = 0
-				}
-			} else {
-				readySuccesses = 0
-			}
+		}
+		if ready {
+			readySuccesses++
+			lastGUIProblem = ""
 		} else {
 			readySuccesses = 0
+		}
+		if guiProblem != "" {
+			lastGUIProblem = guiProblem
+			emit("warn", "Aruba Manager answers /readyz, but the web GUI acceptance check failed: "+guiProblem)
 		}
 
 		if !sshSeen && tcpReachable(ctx, net.JoinHostPort(ip, "22"), 1500*time.Millisecond) {
@@ -1356,7 +1417,7 @@ func waitForApplicationDetailed(ctx context.Context, client pveOperator, node st
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(8 * time.Second):
+		case <-time.After(readyPollInterval):
 		}
 	}
 
@@ -1365,7 +1426,13 @@ func waitForApplicationDetailed(ctx context.Context, client pveOperator, node st
 		logTail = readGuestBootstrapLog(ctx, client, node, vmid)
 	}
 	detail := fmt.Sprintf("timed out waiting for Aruba Manager first-boot installation at %s", readyURL)
-	if lastStatus != nil {
+	if lastGUIProblem != "" {
+		// A matching /readyz proves the VM and API are up, so this is the most specific diagnosis.
+		detail += "; /readyz answered, but the web GUI acceptance check did not pass (" + lastGUIProblem + "). The API process is running but is not serving its GUI correctly"
+		if lastStatus != nil {
+			detail += fmt.Sprintf(" (last reported first-boot stage: %q)", lastStatus.Stage)
+		}
+	} else if lastStatus != nil {
 		detail += fmt.Sprintf("; last reported stage was %q: %s", lastStatus.Stage, lastStatus.Message)
 	} else if !sshSeen {
 		detail += "; the VM never became reachable on TCP/22, so verify the Proxmox bridge/VLAN and static network settings"

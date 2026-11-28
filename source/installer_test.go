@@ -27,6 +27,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -1160,14 +1161,34 @@ func TestWaitForApplicationDetailedAcceptsInstanceBoundReadiness(t *testing.T) {
 	instance := "0123456789abcdef"
 	release := appRelease
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/readyz" {
-			t.Fatalf("unexpected readiness path %s", r.URL.Path)
+		switch r.URL.Path {
+		case "/readyz":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"status":"ready","version":%q,"instance_id":%q}`, release, instance)
+		case "/":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte("<!doctype html><title>Aruba Standalone Manager</title>"))
+		default:
+			t.Errorf("unexpected readiness path %s", r.URL.Path)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"status":"ready","version":%q,"instance_id":%q}`, release, instance)
 	}))
 	defer srv.Close()
-	u, err := url.Parse(srv.URL)
+	host, port := hostPortOf(t, srv.URL)
+	var messages []string
+	err := waitForApplicationDetailed(context.Background(), nil, "", 0, host, port, 0, "", instance, release, 5*time.Second, func(_ string, message string) {
+		messages = append(messages, message)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) == 0 || !strings.Contains(messages[len(messages)-1], "readiness") {
+		t.Fatalf("readiness progress was not reported: %#v", messages)
+	}
+}
+
+func hostPortOf(t *testing.T, rawURL string) (string, int) {
+	t.Helper()
+	u, err := url.Parse(rawURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1179,15 +1200,82 @@ func TestWaitForApplicationDetailedAcceptsInstanceBoundReadiness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var messages []string
-	err = waitForApplicationDetailed(context.Background(), nil, "", 0, host, port, 0, "", instance, release, 5*time.Second, func(_ string, message string) {
-		messages = append(messages, message)
-	})
-	if err != nil {
-		t.Fatal(err)
+	return host, port
+}
+
+// A JSON /readyz alone must not be enough to accept an install: v0.1.4.14 answered
+// /readyz correctly while the first request for the GUI froze the API process.
+func TestWaitForApplicationDetailedRequiresTheGUIToBeServed(t *testing.T) {
+	instance, release := "0123456789abcdef", appRelease
+	readyz := func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"status":"ready","version":%q,"instance_id":%q}`, release, instance)
 	}
-	if len(messages) == 0 || !strings.Contains(messages[len(messages)-1], "readiness") {
-		t.Fatalf("readiness progress was not reported: %#v", messages)
+	cases := []struct {
+		name    string
+		handler func(wedged *atomic.Bool) http.HandlerFunc
+		want    string
+	}{
+		{"GUI returns HTTP 503", func(*atomic.Bool) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/readyz" {
+					readyz(w)
+					return
+				}
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			}
+		}, "GET / returned HTTP 503"},
+		{"GUI path returns a different document", func(*atomic.Bool) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/readyz" {
+					readyz(w)
+					return
+				}
+				w.Header().Set("Content-Type", "text/html")
+				_, _ = w.Write([]byte("<html><title>Some other service</title></html>"))
+			}
+		}, "did not return the Aruba Manager GUI page"},
+		{"API stops answering once the GUI page was requested", func(wedged *atomic.Bool) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/readyz" {
+					if wedged.Load() {
+						http.Error(w, "wedged", http.StatusServiceUnavailable)
+						return
+					}
+					readyz(w)
+					return
+				}
+				wedged.Store(true)
+				w.Header().Set("Content-Type", "text/html")
+				_, _ = w.Write([]byte("<title>Aruba Standalone Manager</title>"))
+			}
+		}, "stopped answering after the GUI page was requested"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			previous := readyPollInterval
+			readyPollInterval = 20 * time.Millisecond
+			t.Cleanup(func() { readyPollInterval = previous })
+			var wedged atomic.Bool
+			srv := httptest.NewTLSServer(tc.handler(&wedged))
+			defer srv.Close()
+			host, port := hostPortOf(t, srv.URL)
+			var warnings []string
+			err := waitForApplicationDetailed(context.Background(), nil, "", 0, host, port, 0, "", instance, release, 400*time.Millisecond, func(level, message string) {
+				if level == "warn" {
+					warnings = append(warnings, message)
+				}
+			})
+			if err == nil {
+				t.Fatal("installation was accepted although the web GUI is not served correctly")
+			}
+			if !strings.Contains(err.Error(), "web GUI acceptance check did not pass") || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error does not explain the GUI failure (want %q): %v", tc.want, err)
+			}
+			if len(warnings) == 0 || !strings.Contains(warnings[0], tc.want) {
+				t.Fatalf("operator was not warned about the GUI failure: %#v", warnings)
+			}
+		})
 	}
 }
 
@@ -1838,6 +1926,86 @@ func TestInstallValidationProxyAndCorporateCA(t *testing.T) {
 		req.CACertificatePath = path
 		if _, err := validateInstallRequest(&req); err == nil {
 			t.Fatalf("CA file %s should be rejected", filepath.Base(path))
+		}
+	}
+}
+
+func TestBootstrapReadinessRequiresTheGUIPage(t *testing.T) {
+	script := guestBootstrapScript("instance", "token", 25000, "10.20.30.40")
+	health := strings.Index(script, `status health "Waiting for Aruba Manager health checks"`)
+	gui := strings.Index(script, `"https://${app_ip}:${https_port}/" 2>/dev/null)"`)
+	marker := strings.Index(script, `grep -q 'Aruba Standalone Manager' <<<"$gui_page"`)
+	again := strings.Index(script, `--output /dev/null "https://${app_ip}:${https_port}/readyz"`)
+	ready := strings.Index(script, "      ready=true\n      break")
+	complete := strings.Index(script, `status complete "Aruba Manager is ready"`)
+	if !(health >= 0 && health < gui && gui < marker && marker < again && again < ready && ready < complete) {
+		t.Fatalf("readiness must require /readyz, the GUI page, and /readyz again before completing (health=%d gui=%d marker=%d again=%d ready=%d complete=%d)", health, gui, marker, again, ready, complete)
+	}
+}
+
+// Executes the guest's real health-check loop with a stubbed curl so the GUI
+// acceptance gate is exercised, including the v0.1.4.14 failure signature
+// (/readyz fine, GUI request wedges the API, /readyz then stops answering).
+func TestBootstrapHealthLoopAcceptsOnlyAFullyServingApplication(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("guest shell semantics are exercised on Unix build hosts only")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not available on this build host")
+	}
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("jq is not available on this build host")
+	}
+	script := guestBootstrapScript("instance", "token", 25000, "10.20.30.40")
+	start := strings.Index(script, `status health "Waiting for Aruba Manager health checks"`)
+	end := strings.Index(script, `printf '%s\n' "$readiness_json" >/var/lib/aruba-manager-installer/health.json`)
+	if start < 0 || end < start {
+		t.Fatal("health-check section not found in the guest bootstrap script")
+	}
+	prelude := `set -Eeuo pipefail
+status() { :; }
+heartbeat_status() { :; }
+sleep() { :; }
+docker() { :; }
+curl() {
+  local url="${@: -1}"
+  case "$url" in
+    */readyz)
+      if [[ "$STUB_MODE" == wedge && -e "$STUB_STATE" ]]; then return 28; fi
+      printf '%s' '{"status":"ready","version":"` + appRelease + `","instance_id":"abc123"}'
+      ;;
+    *)
+      case "$STUB_MODE" in
+        gui503) return 22 ;;
+        wrongpage) printf '%s' '<title>some other service</title>' ;;
+        wedge) : >"$STUB_STATE"; printf '%s' '<title>Aruba Standalone Manager</title>' ;;
+        *) printf '%s' '<title>Aruba Standalone Manager</title>' ;;
+      esac
+      ;;
+  esac
+}
+app_ip=10.20.30.40; https_port=8443; release='` + appRelease + `'; instance_id=abc123
+`
+	run := func(mode string) (string, string, error) {
+		cmd := exec.Command(bash, "-c", prelude+script[start:end]+"\necho \"RESULT ready=$ready\"\n")
+		cmd.Env = append(os.Environ(), "STUB_MODE="+mode, "STUB_STATE="+filepath.Join(t.TempDir(), "gui-requested"))
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		return stdout.String(), stderr.String(), err
+	}
+	stdout, stderr, err := run("ok")
+	if err != nil || !strings.Contains(stdout, "RESULT ready=true") {
+		t.Fatalf("a fully serving application was rejected: err=%v stdout=%q stderr=%q", err, stdout, stderr)
+	}
+	for _, mode := range []string{"gui503", "wrongpage", "wedge"} {
+		stdout, stderr, err := run(mode)
+		if err == nil || strings.Contains(stdout, "ready=true") {
+			t.Fatalf("mode %s: installation was accepted although the GUI is not served correctly: stdout=%q", mode, stdout)
+		}
+		if !strings.Contains(stderr, "web GUI page (GET /) is not served correctly") {
+			t.Fatalf("mode %s: failure does not explain the GUI problem: %q", mode, stderr)
 		}
 	}
 }

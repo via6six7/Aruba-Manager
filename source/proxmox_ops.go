@@ -18,7 +18,7 @@ import (
 
 // pveOperator is the minimal set of Proxmox operations needed by the
 // installer. Both a short-lived administrator ticket and a restricted API
-// token can implement it. The guided v0.1.4.14-alpha.1 workflow uses the in-memory
+// token can implement it. The guided v0.1.5.1-alpha.2 workflow uses the in-memory
 // administrator ticket directly so it does not need to create cluster-wide
 // roles, ACL entries, or token objects.
 type pveOperator interface {

@@ -1,3 +1,81 @@
+# Aruba Manager Installer v0.1.5.1-alpha.2 — Web GUI Freeze Fix and Stricter Install Acceptance
+
+## Problem found on a live install (2026-11-20)
+
+An installation of v0.1.4.14-alpha.1 completed with no errors and the installer
+reported success, but every browser request to `https://<appliance>:8443/` timed
+out. The VM, SSH, the firewall, PostgreSQL, and all four containers were healthy;
+`docker stats` showed the `api` container at about 101% CPU.
+
+**Root cause.** `MaxBodySizeMiddleware` (`app-source/backend/app/middleware.py`)
+replays the buffered request body through a replacement `receive()`. After the
+buffered messages were replayed it returned a synthetic `http.request` message
+forever instead of awaiting the server's real `receive()`. Starlette's
+`FileResponse` — which `StaticFiles` uses to serve the GUI at `/`, `/app.js`, and
+`/styles.css` — runs a disconnect listener that is effectively
+`while True: await receive()`. A `receive()` that never suspends means that loop
+never yields to the event loop, so the whole API process stopped serving: the
+kernel kept accepting TCP connections, but no TLS handshake or HTTP request was
+ever answered.
+
+**Why installation looked successful.** JSON routes such as `/readyz` never touch
+that code path. The installer's external check, the guest's own check, and the
+Docker health check all request only `/readyz`, so they passed until the first
+request for the GUI wedged the process.
+
+## Changes
+
+- **Fix:** after replaying the buffered body, `replay_receive` now defers to the
+  server's real `receive()` (one line in `middleware.py`).
+- **Regression tests (application):** two new tests in `tests/test_middleware.py`.
+  Both fail against the previous middleware; the second reproduces the freeze and
+  therefore runs in a subprocess with a hard timeout so a regression fails fast
+  instead of hanging the suite.
+- **Stricter install acceptance (installer):** the Windows installer's external
+  readiness probe now accepts an appliance only if `/readyz` matches this
+  deployment, `GET /` serves the Aruba Manager GUI page (HTTP 200, HTML, expected
+  title), and `/readyz` still answers afterwards. A failure is reported to the
+  operator as a warning and, at timeout, as a specific error ("`/readyz` answered,
+  but the web GUI acceptance check did not pass …").
+- **Stricter install acceptance (guest):** the first-boot script's health loop
+  applies the same three-step check before it prints "Aruba Manager is ready", so
+  the console can no longer announce success while the GUI is dead.
+- **Tests (installer):** Go tests cover the external probe (GUI returns 503,
+  wrong document, API stops answering after the GUI request) and execute the
+  guest's real health loop in bash with a stubbed `curl` (Unix build hosts only).
+- Package version, ISO volume label, UI version strings, launchers, and notes were
+  updated. The embedded application release is unchanged (`0.1.4.5`), consistent
+  with earlier hotfixes. The Windows executables were rebuilt (see
+  `BINARY-BUILD-STATUS.md`).
+
+## Upgrading an existing appliance without reinstalling
+
+An appliance created from v0.1.4.14-alpha.1 can be repaired in place by running a
+patched copy of `middleware.py` through a Compose override (this is what was done
+on the live VM). The override survives reboots:
+
+```bash
+cd /opt/aruba-manager
+sudo cp backend/app/middleware.py middleware.fixed.py
+sudo sed -i 's|^            return {"type": "http.request", "body": b"", "more_body": False}$|            return await receive()|' middleware.fixed.py
+sudo chmod 644 middleware.fixed.py
+grep -n 'return await receive()' middleware.fixed.py      # must print exactly one line
+printf 'services:\n  api:\n    volumes:\n      - ./middleware.fixed.py:/app/app/middleware.py:ro\n' | sudo tee compose.override.yaml >/dev/null
+sudo docker compose up -d --no-build --no-deps api
+```
+
+Remove `middleware.fixed.py` and `compose.override.yaml` when the appliance is
+rebuilt from this package. The same defective middleware was found in every earlier
+package that was checked (v0.1.4.13-alpha.1, its `dbfix` rebuild, and
+v0.1.4.14-alpha.1), so any unpatched VM built from them will freeze on the first
+browser request.
+
+## Validation and its limits
+
+See `VALIDATION-RESULTS.txt`. Not performed: a live Proxmox install from this
+package, Authenticode signing, a build on an approved release host, and testing
+against physical Aruba APs.
+
 # Aruba Manager Installer v0.1.4.14-alpha.1 — Outbound Proxy and Corporate CA Support
 
 ## Problem found by first-boot simulation (2026-11-18)

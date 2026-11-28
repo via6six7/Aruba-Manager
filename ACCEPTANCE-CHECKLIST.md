@@ -1,4 +1,4 @@
-# v0.1.4.14-alpha.1 Production Acceptance Checklist
+# v0.1.5.1-alpha.2 Production Acceptance Checklist
 
 ## Package and Windows host
 
@@ -126,7 +126,7 @@
 - [ ] Back up PostgreSQL plus `/opt/aruba-manager/secrets`.
 - [ ] Restore both and confirm encrypted data remains decryptable.
 
-## v0.1.4.14-alpha.1 live regression acceptance
+## v0.1.5.1-alpha.2 live regression acceptance
 
 - [ ] Confirm the base package stage completes without installing `iptables-persistent` or `netfilter-persistent`.
 - [ ] Run `dpkg -l | grep -E 'iptables-persistent|netfilter-persistent'` and confirm no installed package is returned.
@@ -141,7 +141,17 @@
 - [ ] Confirm a database-health failure immediately includes Docker health output and timestamped database logs.
 
 
-## v0.1.4.14-alpha.1 performance acceptance
+## v0.1.5.1-alpha.2 web GUI acceptance
+
+- [ ] From the management workstation, open `https://<appliance>:8443/` in a browser (accept the bootstrap certificate once) and confirm the sign-in page loads.
+- [ ] Reload the page several times and open `/app.js` and `/styles.css` directly; confirm every request returns promptly.
+- [ ] On the appliance, run `sudo docker stats --no-stream aruba-manager-api-1` after loading the GUI and confirm the `api` container is near 0% CPU, not about 100%.
+- [ ] Sign in with the one-time password, complete the forced password change, and confirm the dashboard loads.
+- [ ] Confirm the installer reported success only after its GUI acceptance check (no "web GUI acceptance check" warning remained).
+- [ ] Confirm the console final message "Aruba Manager is ready" appears only after the guest GUI check.
+- [ ] Confirm `/opt/aruba-manager/compose.override.yaml` and `middleware.fixed.py` do not exist on a VM built from this package.
+
+## v0.1.5.1-alpha.2 performance acceptance
 
 - [ ] Record a source-build first boot and a prebuilt-image-bundle first boot on identical VM/storage/network settings.
 - [ ] Confirm packaged Windows executable launch avoids local Go download/build on both AMD64 and ARM64.

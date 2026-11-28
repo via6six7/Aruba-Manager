@@ -58,7 +58,13 @@ class MaxBodySizeMiddleware:
                 message = messages[index]
                 index += 1
                 return message
-            return {"type": "http.request", "body": b"", "more_body": False}
+            # Once the buffered body has been replayed, defer to the server's real
+            # receive(): it suspends until the client disconnects. Returning a
+            # synthetic "http.request" here instead never yields to the event loop,
+            # so Starlette's FileResponse/StreamingResponse disconnect listener
+            # (a `while True: await receive()` loop) spins forever, pins a CPU core,
+            # and freezes the whole server on the first static-file request.
+            return await receive()
 
         await self.app(scope, replay_receive, send)
 

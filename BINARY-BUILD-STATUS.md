@@ -1,4 +1,4 @@
-# v0.1.4.14-alpha.1 Prebuilt Artifact Status
+# v0.1.5.1-alpha.2 Prebuilt Artifact Status
 
 ## Included
 
@@ -23,9 +23,21 @@ Without the container-image bundle, first boot securely builds the application i
 
 ## Toolchain qualification
 
-The convenience binaries in this audit archive were produced with the locally available Go 1.23.2 toolchain. They are suitable for staging the repaired workflow, but that compiler is not the package's approved release toolchain. Before production distribution, rebuild both architectures with the checksum-pinned Go 1.27.3 toolchain on an approved release host, rerun the test/vet/package gates, update the source fingerprints and package manifest, and Authenticode-sign the executables.
+Both executables in this package were rebuilt for v0.1.5.1-alpha.2 with the
+package-pinned **Go 1.27.3** toolchain (the build info embedded in each executable
+records `go1.27.3`). The compiler archive was downloaded from go.dev and its SHA-256
+was verified; go.dev's published hash for the Windows archive equals the pin in
+`Build-And-Launch.ps1`. The build host was a Linux workstation, not an approved
+release host. Before production distribution, rebuild both architectures on an
+approved release host, rerun the test/vet/package gates, update the source
+fingerprints and package manifest, and Authenticode-sign the executables.
 
-The package retains the Go 1.27.3 AMD64 source-build fallback. This environment had no network access and could not retrieve that toolchain independently.
+Earlier packages stated that their executables were built with Go 1.23.2. The
+executables in v0.1.4.14-alpha.1 actually record `go1.27.3` in their build info, so
+that statement was inaccurate for that package.
+
+The package retains the Go 1.27.3 AMD64 source-build fallback in
+`Build-And-Launch.ps1`.
 
 ## Build properties
 
@@ -38,6 +50,7 @@ GOARCH=amd64 or arm64
 -trimpath
 -buildvcs=false
 -s -w -H=windowsgui
+-X main.version=0.1.5.1-alpha.2 -X main.commit=packaged-prebuilt
 ```
 
 They remain alpha artifacts until organization Authenticode signing and target-host malware/EDR validation are completed.

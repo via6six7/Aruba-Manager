@@ -1,4 +1,4 @@
-# Aruba Standalone Manager Installer v0.1.4.14-alpha.1
+# Aruba Standalone Manager Installer v0.1.5.1-alpha.2
 
 ## Status
 

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.1.4.5 — web GUI freeze fix (package v0.1.5.1-alpha.2, 2026-11-20)
+
+Release number is unchanged because the packaged installer binaries pin it;
+only application-source files were modified.
+
+### Fixed
+
+- **The first request for the web GUI froze the whole API.**
+  `MaxBodySizeMiddleware` replays the buffered request body through a replacement
+  `receive()`. Once that body was replayed, the replacement returned a synthetic
+  `http.request` message forever instead of waiting on the server's real
+  `receive()`. Starlette's `FileResponse` (used by `StaticFiles` to serve the GUI)
+  runs a disconnect listener (`while True: await receive()`); a `receive()` that
+  never suspends means that loop never yields to the event loop. Result: one CPU
+  core at 100%, the kernel still accepting TCP connections, and no TLS or HTTP
+  reply to any request on the API port. JSON routes such as `/readyz` do not use
+  that path, so installation and the Docker health check kept passing until the
+  first browser visit. `replay_receive` now defers to the real `receive()` after
+  the buffered body has been replayed.
+
+### Tests
+
+- `test_replayed_receive_waits_for_real_disconnect_instead_of_spinning` and
+  `test_static_file_response_behind_middleware_does_not_freeze_the_event_loop`
+  fail against the previous middleware (the second by freezing, so it runs in a
+  subprocess with a hard timeout) and pass with the fix.
+
 ## 0.1.4.5 — outbound proxy / corporate CA build support (2026-11-18)
 
 ### Added

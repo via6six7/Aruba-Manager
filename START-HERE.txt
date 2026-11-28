@@ -1,4 +1,4 @@
-ARUBA STANDALONE MANAGER INSTALLER v0.1.4.14-alpha.1
+ARUBA STANDALONE MANAGER INSTALLER v0.1.5.1-alpha.2
 PRODUCTION-CANDIDATE ALPHA
 
 1. Delete or rename every previously extracted installer folder.
@@ -31,6 +31,11 @@ Required destinations: archive.ubuntu.com, security.ubuntu.com, download.docker.
 cgr.dev, pypi.org, files.pythonhosted.org.
 
 THIS REPAIR
+- v0.1.5.1-alpha.2: fixes the web GUI freeze. The API froze on the first browser request for
+  the GUI while /readyz kept passing, so earlier installs reported success but never loaded.
+  Installation is now accepted only if /readyz, the GUI page itself, and /readyz again all pass
+  (see HOTFIX-NOTES.md). VMs built from v0.1.4.13-alpha.1 or v0.1.4.14-alpha.1 have the bug and
+  must be rebuilt or patched with the in-place procedure in HOTFIX-NOTES.md.
 - v0.1.4.14-alpha.1: optional outbound proxy and corporate CA support (see HOTFIX-NOTES.md).
 - 2026-11-18 database repair (see HOTFIX-NOTES.md):
   * secrets are owned by the container UID 65532 so PostgreSQL and the app can read them;

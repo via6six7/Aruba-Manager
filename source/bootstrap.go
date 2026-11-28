@@ -719,19 +719,33 @@ run_with_heartbeat "Application migration and service startup" 15m \
 
 status health "Waiting for Aruba Manager health checks"
 ready=false
+gui_problem=""
 for attempt in $(seq 1 120); do
   if readiness_json="$(curl --insecure --noproxy '*' --fail --silent --max-time 5 "https://${app_ip}:${https_port}/readyz" 2>/dev/null)" \
       && jq -e --arg release "$release" --arg instance "$instance_id" \
           '.status == "ready" and .version == $release and .instance_id == $instance' \
           >/dev/null <<<"$readiness_json"; then
-    ready=true
-    break
+    # /readyz is plain JSON. The GUI is served through a different code path (static
+    # files) which, in v0.1.4.14, froze the whole API on its first request while
+    # /readyz kept passing. Readiness therefore also requires the GUI page to be
+    # served and /readyz to still answer afterwards.
+    if gui_page="$(curl --insecure --noproxy '*' --fail --silent --max-time 10 "https://${app_ip}:${https_port}/" 2>/dev/null)" \
+        && grep -q 'Aruba Standalone Manager' <<<"$gui_page" \
+        && curl --insecure --noproxy '*' --fail --silent --max-time 5 --output /dev/null "https://${app_ip}:${https_port}/readyz" 2>/dev/null; then
+      ready=true
+      break
+    fi
+    gui_problem="/readyz answers but the web GUI page (GET /) is not served correctly"
   fi
   (( attempt % 6 == 0 )) && heartbeat_status
   sleep 5
 done
 if [[ "$ready" != "true" ]]; then
-  echo "Aruba Manager readiness endpoint did not become ready" >&2
+  if [[ -n "$gui_problem" ]]; then
+    echo "Aruba Manager did not become ready: ${gui_problem}" >&2
+  else
+    echo "Aruba Manager readiness endpoint did not become ready" >&2
+  fi
   docker compose ps -a >&2 || true
   docker compose logs --no-color --timestamps --tail=250 api migrate worker db >&2 || true
   exit 1

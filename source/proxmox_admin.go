@@ -697,7 +697,7 @@ func (a *App) cleanupPrepared(ctx context.Context, prep *preparedEnvironment) er
 		a.mu.Unlock()
 	}()
 
-	// v0.1.4.14-alpha.1 creates no temporary token or ACL objects. Cleanup therefore
+	// v0.1.5.1-alpha.2 creates no temporary token or ACL objects. Cleanup therefore
 	// consists of erasing the short-lived ticket/CSRF material and closing idle
 	// TLS connections. This is intentionally idempotent.
 	if prep.AdminClient != nil {

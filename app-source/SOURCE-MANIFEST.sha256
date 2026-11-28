@@ -1,7 +1,7 @@
 3b77a124bc6e79fc455db943a2255063a477cf024451a6cd99894d0beeb8973f  ./.env.example
 a7b8ea2d3399a973574451ef7bb41dbe48c280de29bfb66375ec2ba419475081  ./.github/workflows/security.yml
 706feab02cf87d9a446454c0910771030f329c107c30408bf74389f076fe689a  ./.gitignore
-8102b5f93edc712d4b9736911df9fb73aa28198dd416b87c3f1855e835a201e5  ./CHANGELOG.md
+553e820857ad9e4fc47cf22c2cc585d8be67d5d74197bf2fddca5367ef2e723a  ./CHANGELOG.md
 512a3e13a8af872af7ddbea3b2e1f6b1e4deed09a488234cfb48784fe7f7a93d  ./Makefile
 b85b4d6a7bd7118529526b909aec4f01752ab6e855b624ea838eab2a126a9dd7  ./README.md
 b39543386bb32928a0d9096f580d0a33db4b44dc47cc823043acb548b9e200e2  ./RELEASE-NOTES.md
@@ -27,7 +27,7 @@ bd410125601316d8361134190139110cc330eff4115dfb160f45d9dbb5856151  ./backend/app/
 2927df84234362cb11d9c6e2207ffe67e35e49a5dfaeb170fec596ab0e232e45  ./backend/app/database.py
 c61813bfa70c0902d851aee539008513720e06513b0182bbaa4bc764c0cf5f74  ./backend/app/deps.py
 21846325cac4d5fb3640b6b8ab4a216bb75cc97d7dae5f18a22362383913f6f3  ./backend/app/main.py
-d1b334514355e6acf5d2960a3b4f9546fa2b3ae3ea3eb9024d2a4595bcd98fea  ./backend/app/middleware.py
+4d46fc8822b86bfbfcb00e2b0fba69d8309d1f075d7be16e4e6e735bed23f390  ./backend/app/middleware.py
 fa686a76872c65a37f41a62a0aa73c7a4939828f1b7560b68e6feea34c91b545  ./backend/app/migrate.py
 ae1ff5984ee6ffe1315e6bef9d21c0dd5f421992c5f950bc37ee9d771f95294a  ./backend/app/models.py
 90606c7df140a80068e3a1835f50b257be922faa00822673eb734b1952a0bf02  ./backend/app/platforms.py
@@ -81,7 +81,7 @@ c99d738e76afc646bfda1cb74f61283a83ab433b2dbdb603593c6ef94e042e2d  ./tests/test_a
 ad32bda882ec36a80aac3526847988a74fa903d70ec7a0e7984fb6beecba4f62  ./tests/test_deployment_worker.py
 5a9179b1956132914c8a18d9b4771a3b07ac4dedc0e7eef95eb8c2ebaaf65cbd  ./tests/test_deployments.py
 0b0d3aaf93cc328cf006397fbcde2491a4f48f55b4cdb7ecfb027fc6faeb15c5  ./tests/test_kev.py
-467daa4a3211c461d5698a66a075d9693721e28d4cb8f394a221c931c0c14798  ./tests/test_middleware.py
+ab448a74b92999a48beadd7fbf3e141be75710f69938796d40d8960b46090c84  ./tests/test_middleware.py
 23fc3664ccaf12fe2dec8a4b829202f0eca80dba24950954d5682839e722cc6b  ./tests/test_parsers.py
 30462624b31f7874092e55149d7461219bf6b92ed7b8bee7fd19f1ba15f3d855  ./tests/test_platforms.py
 aed68d64ea52e4fd654cc24a409bd6c5cb5039893e5a55ad225ed07ed11310d1  ./tests/test_rest_adapter.py

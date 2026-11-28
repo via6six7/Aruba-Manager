@@ -1,35 +1,52 @@
-ARUBA MANAGER v0.1.4.13-alpha.1 AUDIT VALIDATION RESULTS
-Generated: 2026-11-10
-Embedded application: v0.1.4.5
+ARUBA MANAGER v0.1.5.1-alpha.2 VALIDATION RESULTS
+Generated: 2026-11-20
+Embedded application: v0.1.4.5 (release number unchanged; application-source files changed)
 
 PASSED
 - gofmt across installer source
-- go test ./... (63 Go test functions)
-- go vet ./...
-- clean application migration chain 0001 -> 0002 -> 0003
-- pytest: 59 passed
-- Python compileall for application and Alembic code
-- Bash syntax for every app-source/scripts/*.sh
-- POSIX sh syntax for db/entrypoint.sh
-- JavaScript syntax for installer UI, application UI, and QA smoke script
+- go vet ./... for linux/amd64, windows/amd64, and windows/arm64 (Go 1.27.3)
+- go test ./... on linux/amd64 (72 Go test functions, all passing)
+- go test compiled for Windows and executed natively on a Windows workstation:
+  70 passed, 1 skipped (the bash-execution test is Unix-only by design), 1 failed
+  (TestGuestProxyParserRejectsHostileConfiguration: python3 on that machine's PATH is
+  the Microsoft Store alias stub, "Python was not found"; the identical failure occurs
+  with the unmodified v0.1.4.14-alpha.1 source, so it is environmental, not a regression)
+- scripts/verify.sh: pytest 61 passed (59 existing + 2 new regression tests), migration
+  chain 0001 -> 0002 -> 0003, Python compileall, node --check of the GUI, bash -n for every
+  script, sh -n for db/entrypoint.sh, platform catalog validation (97 models), compose and
+  release static validation, bootstrap/preflight/secret-rotation validation
+- new application regression tests FAIL against the previous middleware (one of them by
+  freezing, so it runs in a subprocess with a hard timeout) and PASS with the fix
+- mutation check: reverting the installer and guest readiness gates to "/readyz only"
+  makes every new installer test fail
 - installer UI smoke workflow: UI_SMOKE_PASS
-- Compose/catalog static policy validation
-- browser unsafe-API static gate
-- embedded application SHA-256 manifest verification
-- deterministic application archive membership and SHA-256 verification
-- Windows AMD64 PE machine verification (0x8664)
-- Windows ARM64 PE machine verification (0xAA64)
-- exact-source fingerprint verification for both packaged executables
-- convenience Windows binaries built with local Go 1.23.2 (staging only)
+- full-stack Docker test (real TLS, PostgreSQL, API, worker; Starlette 1.10.0, uvicorn
+  0.54.0, FastAPI 0.162.0):
+    * control, previous image: /readyz OK, first GUI request hangs, every later request
+      times out, API container at about 100% CPU (reproduces the live failure)
+    * this package's application code: GUI, /app.js, /styles.css and /readyz all 200,
+      20/20 mixed requests 200, sign-in -> forced password change -> dashboard, plus
+      eight API list endpoints 200, platform catalog 97 models, API at about 0.2% CPU,
+      no errors in the API log
+  (The test image was the existing local image with this package's application/ directory
+  copied over it; the unchanged Dockerfile build path was not re-run.)
+- embedded application SHA-256 manifest verification (95 files)
+- deterministic application archive reproduced and compared by the packaging tool;
+  archive SHA-256 sidecar verified
+- Windows AMD64 and ARM64 executables rebuilt with Go 1.27.3: PE machine 0x8664 / 0xAA64,
+  GUI subsystem; a fresh rebuild from the final source is bit-identical to the packaged
+  executables; source fingerprints match for both
 
-NOT AVAILABLE IN THE AUDIT ENVIRONMENT
-- Docker/BuildKit/Compose runtime
-- Proxmox VE API and storage
-- Windows/PowerShell/Defender/SmartScreen
-- approved Go 1.27.3 release-toolchain rebuild
-- organization Authenticode certificate
-- internet/registry access
+NOT PERFORMED
+- live Proxmox install from this package
+- Authenticode signing and a rebuild on an approved release host
+- execution of the new executables under Windows Defender / SmartScreen / EDR
+- a fresh container-image build resolving Python dependencies from PyPI (the Dockerfile
+  and requirements.lock are unchanged; requirements.lock still pins only direct
+  dependencies, so transitive packages such as Starlette float at build time)
 - physical Aruba APs
+- reproduction of the v0.1.4.14-alpha.1 executables from their source (their original
+  main.commit value is not recorded, so their hashes could not be matched)
 
-The unavailable checks remain mandatory environment acceptance gates. They are
-not represented as passed by this file.
+The unperformed checks remain mandatory environment acceptance gates. They are not
+represented as passed by this file.
