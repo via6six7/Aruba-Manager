@@ -228,11 +228,14 @@ services:
   # OPTIONAL hosted RADIUS server (compose profile `radius`: `docker compose --profile radius up -d radius`). The manager writes its configuration into the
   # radius_managed volume; this container reads it (read-only), checks it with `radiusd -XC` and only then reloads. It has no database, no secret of the
   # manager's and no access to the stored keys: it holds the files it needs to answer (client secrets, password hashes, its own certificate key).
-  # NOT VALIDATED by this project's tests: the image could not be pulled where the package was built.
+  # Run for real in this project's tests (PAP, MAC authentication, MS-CHAPv2, VLAN attributes, live reload); a PEAP exchange with a real client has not been run.
   radius:
     profiles: ["radius"]
     build:
       context: ./radius
+      args:
+        # the official image by digest; a VM with no Docker Hub access loads the image shipped in the package instead (see OPERATIONS.md)
+        FREERADIUS_IMAGE: ${FREERADIUS_IMAGE:-freeradius/freeradius-server@sha256:3f9e2bc5b2645a8c152cef9055eff633a15995c7f272b1f6e62583b336b39622}
     image: aruba-manager-radius:0.1.4.5
     pull_policy: never
     restart: unless-stopped

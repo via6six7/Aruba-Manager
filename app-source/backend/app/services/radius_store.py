@@ -20,6 +20,7 @@ from app.services import radius as R
 from app.settings import get_settings
 
 SELF_TEST_CLIENT = "manager-selftest"
+TEMP_USER_NOTE = "Temporary first-login user created by the installer. Replace it with real users."   # marks the installer's user; the RADIUS page reminds the administrator about it
 MAX_USERS, MAX_MACS, MAX_CLIENTS = 2000, 5000, 500
 
 
@@ -127,6 +128,26 @@ def regenerate(db: Session, box: CryptoBox | None = None) -> int:
     row.updated_at = utcnow()
     _write(directory / "generation", f"{row.generation}\n", 0o644)           # last: the server reloads when this changes
     return row.generation
+
+
+class RadiusStoreError(ValueError):
+    """A refusal the caller should show as it is (a duplicate name, the limit)."""
+
+
+def add_user(db: Session, *, username: str, password: str, vlan: int | None = None, expires_at: datetime | None = None, notes: str | None = None,
+             created_by: str | None = None, box: CryptoBox | None = None) -> RadiusUser:
+    """Create one user: the values are checked by the same rules as the API's, the password is stored only as an encrypted NT hash. The caller regenerates and commits."""
+    username, password, vlan = R.clean_username(username), R.clean_password(password), R.clean_vlan(vlan)
+    if db.scalar(select(func.count(RadiusUser.id))) >= MAX_USERS:
+        raise RadiusStoreError(f"at most {MAX_USERS} users")
+    if db.scalar(select(RadiusUser.id).where(func.lower(RadiusUser.username) == username.lower())):
+        raise RadiusStoreError("a user with that name already exists")
+    user = RadiusUser(username=username, vlan=vlan, enabled=True, expires_at=expires_at, notes=(notes or "").strip() or None, created_by=created_by, nt_hash_encrypted=b"")
+    db.add(user)
+    db.flush()
+    user.nt_hash_encrypted = (box or CryptoBox()).encrypt(R.nt_hash(password).encode(), purpose="radius-nt-hash", object_id=user.id)
+    db.flush()
+    return user
 
 
 def applied_status(db: Session) -> dict:

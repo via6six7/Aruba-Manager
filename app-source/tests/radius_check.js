@@ -93,4 +93,17 @@ test('the instructions name the server, the ports and the CA, and never contain 
   assert.ok(R.deviceInstructions({ server: { host: null, auth_port: 1812, acct_port: 1813 } }).join(' ').includes('RADIUS_PUBLIC_HOST'));
 });
 
+test('the temporary user the installer made is announced with its expiry, and an expired one is flagged as no longer working', () => {
+  assert.strictEqual(R.temporaryNotice({ users: [{ username: 'alice', temporary: false }] }, NOW), null);
+  assert.strictEqual(R.temporaryNotice({ users: [] }, NOW), null);
+  const soon = R.temporaryNotice({ users: [{ username: 'wifi-test', temporary: true, expires_at: new Date(NOW + 13.2 * DAY).toISOString() }, { username: 'alice', temporary: false }] }, NOW);
+  assert.strictEqual(soon.tone, 'warn');
+  assert.ok(soon.title.includes('wifi-test') && !soon.title.includes('alice') && soon.text.includes('stops working in 14 day(s)') && soon.text.includes('installer'));
+  const expired = R.temporaryNotice({ users: [{ username: 'wifi-test', temporary: true, expires_at: new Date(NOW - 1000).toISOString() }] }, NOW);
+  assert.strictEqual(expired.tone, 'bad');
+  assert.ok(expired.text.includes('EXPIRED'));
+  assert.ok(R.temporaryNotice({ users: [{ username: 'wifi-test', temporary: true, expires_at: null }] }, NOW).text.includes('no expiry date'));
+  assert.ok(!JSON.stringify([soon, expired]).includes('password":'));        // it says a password exists, never what it is
+});
+
 console.log(`radius: ${checks} checks passed`);

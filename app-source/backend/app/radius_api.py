@@ -75,7 +75,7 @@ def _fail(exc: Exception, code: int = 422) -> HTTPException:
 
 
 def _user_out(u: RadiusUser) -> dict:
-    return {"id": u.id, "username": u.username, "vlan": u.vlan, "enabled": u.enabled, "expires_at": u.expires_at, "notes": u.notes, "created_at": u.created_at, "has_password": True}
+    return {"id": u.id, "username": u.username, "vlan": u.vlan, "enabled": u.enabled, "expires_at": u.expires_at, "notes": u.notes, "created_at": u.created_at, "has_password": True, "temporary": u.notes == store.TEMP_USER_NOTE}
 
 
 def _overview(db: Session) -> dict:
@@ -156,19 +156,14 @@ def download_ca(_: AuthContext = Depends(require_admin), db: Session = Depends(g
 @router.post("/users", status_code=201)
 def create_user(body: UserCreate, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
     try:
-        username, password, vlan = R.clean_username(body.username), R.clean_password(body.password), R.clean_vlan(body.vlan)
+        user = store.add_user(db, username=body.username, password=body.password, vlan=body.vlan, expires_at=body.expires_at, notes=body.notes, created_by=auth.user.id)
     except R.RadiusError as exc:
+        db.rollback()
         raise _fail(exc)
-    if db.scalar(select(func.count(RadiusUser.id))) >= store.MAX_USERS:
-        raise HTTPException(status_code=409, detail=f"at most {store.MAX_USERS} users")
-    if db.scalar(select(RadiusUser.id).where(func.lower(RadiusUser.username) == username.lower())):
-        raise HTTPException(status_code=409, detail="a user with that name already exists")
-    user_id = new_id()
-    user = RadiusUser(id=user_id, username=username, vlan=vlan, enabled=True, expires_at=body.expires_at, notes=(body.notes or "").strip() or None, created_by=auth.user.id,
-                      nt_hash_encrypted=CryptoBox().encrypt(R.nt_hash(password).encode(), purpose="radius-nt-hash", object_id=user_id))
-    db.add(user)
-    db.flush()
-    _changed(db, auth, "radius.user.created", "radius_user", user.id, {"username": username, "vlan": vlan})
+    except store.RadiusStoreError as exc:
+        db.rollback()
+        raise _fail(exc, 409)
+    _changed(db, auth, "radius.user.created", "radius_user", user.id, {"username": user.username, "vlan": user.vlan})
     return _user_out(user)
 
 

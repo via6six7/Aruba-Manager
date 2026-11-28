@@ -375,3 +375,24 @@ func buildAppSourceArchive(root string) ([]byte, error) {
 	}
 	return output.Bytes(), nil
 }
+
+// locatePrebuiltRadiusImage finds the hosted RADIUS server's container image that ships inside the package (prebuilt/aruba-manager-radius-amd64.tar.gz with its
+// SHA-256 sidecar), so that a VM with no access to Docker Hub still gets the server. nil means the package has none (the VM then tries to build it). Like the
+// application bundle, a file that is present but wrong is fatal: it must not be quietly replaced by a download.
+func locatePrebuiltRadiusImage(appSourceDir string) (*prebuiltImageBundle, error) {
+	candidate := filepath.Join(filepath.Dir(filepath.Clean(appSourceDir)), "prebuilt", "aruba-manager-radius-amd64.tar.gz")
+	if explicit := strings.TrimSpace(os.Getenv("ARUBA_MANAGER_RADIUS_IMAGE")); explicit != "" {
+		candidate = filepath.Clean(explicit)
+	}
+	if _, err := os.Lstat(candidate); err != nil {
+		if os.IsNotExist(err) && os.Getenv("ARUBA_MANAGER_RADIUS_IMAGE") == "" {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("hosted RADIUS image %s: %w", candidate, err)
+	}
+	image, err := verifyPrebuiltImageBundle(candidate)
+	if err != nil {
+		return nil, fmt.Errorf("hosted RADIUS image %s: %w", candidate, err)
+	}
+	return image, nil
+}

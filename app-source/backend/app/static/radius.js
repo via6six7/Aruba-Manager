@@ -88,6 +88,22 @@ const Radius = (() => {
     return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}T${pad(t.getHours())}:${pad(t.getMinutes())}`;
   }
 
+  /* The installer's temporary first-login user(s): what to tell the administrator, and when it stops working. */
+  function temporaryNotice(overview, nowMs) {
+    const temp = (overview.users || []).filter((u) => u.temporary);
+    if (!temp.length) return null;
+    const names = temp.map((u) => u.username).join(', ');
+    const soonest = temp.map((u) => (u.expires_at ? Date.parse(u.expires_at) : NaN)).filter(Number.isFinite).sort((a, b) => a - b)[0];
+    let when = 'it has no expiry date';
+    let tone = 'warn';
+    if (soonest !== undefined) {
+      const left = soonest - nowMs;
+      if (left <= 0) { when = 'it has EXPIRED and no longer signs anyone in (edit it to set a new expiry, or delete it)'; tone = 'bad'; }
+      else { const days = Math.max(1, Math.ceil(left / DAY_MS)); when = `it stops working in ${days} day(s)`; }
+    }
+    return { tone, title: `Temporary first-login user: ${names}`, text: `Created by the installer so you can try your first 802.1X SSID (the password was shown on the installer's page and in its recovery note); ${when}. Replace it with real users, or give it a new password, before you rely on this server.` };
+  }
+
   /* What to set on the Wi-Fi side, in plain words. */
   function deviceInstructions(overview) {
     const host = overview.server && overview.server.host ? overview.server.host : '(set RADIUS_PUBLIC_HOST)';
@@ -258,7 +274,14 @@ const Radius = (() => {
 
   function draw() {
     const body = $('#rd-body');
-    body.replaceChildren(drawServer(), drawUsers(), drawMacs(), drawClients());
+    const notice = temporaryNotice(rd.data, Date.now());
+    const banner = [];
+    if (notice) {
+      const box = el('p', `callout nc-notice rd-temp tone-${notice.tone}`);
+      box.append(el('strong', null, notice.title), el('span', null, notice.text));
+      banner.push(box);
+    }
+    body.replaceChildren(...banner, drawServer(), drawUsers(), drawMacs(), drawClients());
   }
 
   /* ---- the one form dialog (add or edit a user, add a MAC address) */
@@ -413,6 +436,6 @@ const Radius = (() => {
     $('#rsecret-dialog').addEventListener('close', clearSecret);
   }
 
-  return { usernameProblem, passwordProblem, vlanProblem, normaliseMac, formatMac, userState, statusInfo, certNote, toIso, toLocalInput, deviceInstructions, clearSecret, clearForm, load, wire };
+  return { usernameProblem, passwordProblem, vlanProblem, normaliseMac, formatMac, userState, statusInfo, certNote, temporaryNotice, toIso, toLocalInput, deviceInstructions, clearSecret, clearForm, load, wire };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Radius;

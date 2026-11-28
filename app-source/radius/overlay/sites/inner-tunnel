@@ -2,12 +2,13 @@ server inner-tunnel {
 	authorize {
 		filter_username
 		mschap
-		files
-		expiration
-		logintime
+		# the stock order: eap first (its `updated` answer for a conversation in progress lets the rest run; `ok` ends it), then the user lookup
 		eap {
 			ok = return
 		}
+		files
+		expiration
+		logintime
 	}
 
 	authenticate {

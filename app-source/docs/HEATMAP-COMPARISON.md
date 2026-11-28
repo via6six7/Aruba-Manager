@@ -4,11 +4,12 @@ Written 2026-11-23, updated for v0.1.5.2-alpha.9. The vendor facts below were re
 them is claimed. What this application does today is taken from its own code and tests. Where a vendor page was silent, the cell says so
 instead of guessing.
 
-## What this application does today (v0.1.5.2-alpha.9)
+## What this application does today (v0.1.5.2-alpha.11)
 
 - Floor plan from a PNG or JPEG (up to 10 MiB, 16 000 px a side), scale set by two clicks a known distance apart.
 - Walls drawn by hand with a material (loss per band in the RF model the page serves), RF zones (coverage, or excluded) with their own minimum signal and band; snap to grid, copy and paste.
 - Access points: planned, or linked to an inventory AP; EIRP per band, an optional mounting height, a planned channel per radio.
+- **Access point models with an icon per kind of unit** (alpha.11): choose a model from the platform catalog (97 models) and the AP is drawn with the picture of its kind of unit (ceiling, wall plate, remote, outdoor, rugged, hazardous-location, bridge), in the plan, the exported picture and the report; the model also sets the bands a new AP starts with. The pictures are simple drawings, not Aruba's artwork.
 - A **predicted** (not measured) heat map: signal strength, "meets target" pass/fail, APs in range, **signal-to-noise** (assumed noise floor) and **co-channel interference (SINR)**;
   2.4, 5 and 6 GHz; a path-loss exponent you can change; a per-zone coverage report; the five weakest places on request.
 - **Channel plan suggestion** (greedy plus improvement, checked against exhaustive search on small cases), applied only when you press Apply.
@@ -22,7 +23,7 @@ instead of guessing.
 |---|---|---|---|---|
 | Floor plan import | not stated on the page read | PNG, JPEG, WEBP, TIFF, PDF, DWG, DXF (up to 16 000 px) | "basic graphic editor"; import not mentioned | PNG, JPEG |
 | Walls | automated wall detection | AI wall extraction from vector PDF/CAD; one-click building constructor; manual drawing | building materials for walls, windows, doors, racks | manual, with materials |
-| AP placement | "intelligent AP placement" algorithms | manual, heat map updates live; channels re-optimise after each move | choose AP models and antennas | manual; **channel plan suggestion** |
+| AP placement | "intelligent AP placement" algorithms | manual, heat map updates live; channels re-optimise after each move | choose AP models and antennas | manual; **channel plan suggestion**; **AP model with an icon per kind of unit** |
 | Heat map types | heatmaps; types not named on the page read | signal; client roaming simulation; uplink (Plus) | "20+": signal, SNR, noise, SIR, AP count, band, PHY mode, speed, tx rate, jitter | signal, pass/fail target, AP overlap, **SNR, co-channel SINR**, weakest places |
 | Requirements / targets | predefined coverage requirements | not described | not stated | per-zone minimum signal and band |
 | 3D, heights, antenna patterns | 2D and 3D, "precise 3D RF models" | 2D/3D, wall/object/AP heights, 3D antenna patterns, downtilt | multi-floor with floor openings | 2D; **AP mounting height** in the distance; no antenna patterns |

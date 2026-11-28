@@ -280,7 +280,7 @@ function fpReportData() {
     layerLabel: FP2_LAYERS[$('#fp-layer').value], band, target, pxPerM: f.scale_px_per_m, exponent: fp.work.params.exponent, noise: fp.model.noise_dbm, clientHeightM: fp.model.client_height_m,
     overall: fp.stats ? fp.stats.overall : null, overallLabel: fp.work.zones.some((z) => z.kind === 'coverage') ? 'Inside coverage zones' : 'Whole plan',
     zones: fp.stats ? fp.stats.zones : [], weakest, imageDataUrl: canvas.toDataURL('image/png'),
-    aps: fp.work.aps.map((a) => ({ ...a, linked: Boolean(a.access_point_id), model: (state.aps.find((x) => x.id === a.access_point_id) || {}).model || null })),
+    aps: fp.work.aps.map((a) => ({ ...a, linked: Boolean(a.access_point_id), model: fpApModel(a) || (state.aps.find((x) => x.id === a.access_point_id) || {}).model || null })),
     materials: fp.model.materials.map((m) => ({ label: m.label, loss: { 24: m.loss_db['24'], 5: m.loss_db['5'], 6: m.loss_db['6'] } })),
     measurements: cal.rows.map((r) => ({ note: (fp.work.measurements.find((m) => m.id === r.id) || {}).note, band: r.band, dbm: r.dbm, predicted: r.predicted, error: r.error })),
     calibration: cal.fit && cal.fit.ok ? { applied: false, rmseBefore: cal.rmseBefore, fit: cal.fit } : null,
@@ -296,6 +296,31 @@ function fpExportReport() {
 }
 
 /* ---------------------------------------------------------------------------------------------- inspector extras for an access point */
+
+/* The model of an AP: the picture on the plan and the bands it has. A band the model does not have is switched off; nothing is switched on. */
+function fpApplyModel(ap, entry) {
+  ap.model = entry ? entry.model : null;
+  if (entry) fp.model.bands.forEach((b) => { if (!entry.bands.includes(b.key)) ap[`on_${b.key}`] = false; });
+}
+
+function fpInspectorModel(box, ap, edit) {
+  const choices = [['', 'Model not stated (generic icon)']];
+  ApIcons.FAMILIES.filter((f) => f.key !== 'generic').forEach((family) => {
+    fp.model.ap_models.filter((m) => m.icon === family.key).forEach((m) => choices.push([m.model, `${m.model} - ${family.label}`]));
+  });
+  const shown = fpApModel(ap) || '';
+  const row = fp2El('div', 'fp-ap-model-row');
+  row.append(ApIcons.swatch(fpApFamily(ap), 34, { on: ap.on_24 || ap.on_5 || ap.on_6, linked: Boolean(ap.access_point_id) }));
+  const select = fpSelect(choices, ap.model ? shown : '', (v) => edit(() => { fpApplyModel(ap, fpModelEntry(v)); }, { heat: false }));
+  select.disabled = !fpEditable();
+  row.append(select);
+  box.append(fpField('Model', row));
+  const entry = fpModelEntry(shown);
+  const note = fp2El('p', 'muted', entry
+    ? `${entry.model}: ${entry.wifi_generation}, ${entry.bands.map((b) => FP2_BANDS[b]).join(' / ')}. The picture shows the kind of unit (${ApIcons.familyLabel(entry.icon).toLowerCase()}); it is not a photograph of this model.${!ap.model && ap.access_point_id ? ' Taken from the linked inventory AP.' : ''}`
+    : 'Choose the model to give the AP its picture and bands. An AP linked to an inventory AP of a cataloged model takes that model.');
+  box.append(note);
+}
 
 function fpInspectorExtras(box, ap, edit) {
   box.append(fpField('Mounting height (m)', fpInput('number', ap.height_m == null ? '' : ap.height_m, (i) => edit(() => { ap.height_m = i.value === '' ? null : Math.min(30, Math.max(0.5, Number(i.value) || 3)); }), { min: 0.5, max: 30, step: 0.1, placeholder: 'not stated' })));

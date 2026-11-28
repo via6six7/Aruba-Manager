@@ -38,6 +38,8 @@ server default {
 		Auth-Type MS-CHAP {
 			mschap
 		}
+		# the mschap module names its Auth-Type after itself ("mschap"), which finds no sub-section above: it is run from here
+		mschap
 		eap
 	}
 

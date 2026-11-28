@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/styles.css">
   <script src="/rfmodel.js" defer></script>
   <script src="/heatreport.js" defer></script>
+  <script src="/apicons.js" defer></script>
   <script src="/floorplan.js" defer></script>
   <script src="/floorplan2.js" defer></script>
   <script src="/clientviz.js" defer></script>
@@ -152,12 +153,14 @@
                     <button type="button" class="tool" data-tool="measure" title="Click where you measured a signal and type what your phone or laptop showed">Measure</button>
                   </div>
                   <label class="inline">Wall material<select id="fp-material"></select></label>
+                  <label class="inline">AP model<select id="fp-ap-model" title="The model of the access point the AP tool places: it decides the icon and the bands"></select></label>
                   <label class="inline"><input id="fp-snap" type="checkbox"> Snap to grid</label><select id="fp-grid" aria-label="Grid size"><option value="0.5">0.5 m</option><option value="1" selected>1 m</option><option value="2">2 m</option></select>
                   <div class="fp-zoom"><button id="fp-copy" type="button" class="secondary" title="Copy the selected item (Ctrl+C)">Copy</button><button id="fp-paste" type="button" class="secondary" title="Paste a copy next to it (Ctrl+V)">Paste</button></div>
                   <div class="fp-zoom"><button id="fp-zoom-out" type="button" class="secondary" aria-label="Zoom out">−</button><button id="fp-zoom-fit" type="button" class="secondary">Fit</button><button id="fp-zoom-in" type="button" class="secondary" aria-label="Zoom in">+</button></div>
                   <div class="fp-save"><button id="fp-undo" type="button" class="secondary">Undo</button><button id="fp-revert" type="button" class="secondary">Revert</button><button id="fp-save" type="button" class="primary">Save layout</button></div>
                 </div>
                 <p id="fp-hint" class="muted fp-hint"></p>
+                <details class="fp-icons"><summary>AP icons</summary><p class="muted">Each access point is drawn with the picture of its kind of unit, taken from the platform catalog's form factor for its model. Blue = a radio is on, grey = none; green ring = linked to the inventory, white ring = planned.</p><div id="fp-ap-legend" class="fp-ap-legend"></div></details>
                 <div class="fp-main">
                   <div class="fp-canvas-wrap" id="fp-canvas-wrap"><canvas id="fp-canvas" width="900" height="620" tabindex="0" aria-label="Floor plan editor"></canvas>
                     <div id="fp-noplan" class="fp-noplan hidden"><div><strong>No floor plan on this floor yet</strong><span>Upload a PNG or JPEG of the floor (a scan, a photo or an export). Then set the scale with two points a known distance apart, draw walls, place access points and read the predicted heat map.</span><button id="fp-noplan-upload" type="button" class="primary">Upload floor plan</button><small>or drop an image here (PDF and SVG plans: export them as PNG or JPEG first)</small></div></div>

@@ -16,7 +16,7 @@ const stepElements=[];for(const match of html.matchAll(/<div[^>]*\bclass="([^"]*
 
 const document={readyState:'complete',body:new Element('body','body'),getElementById:id=>elements.get(id)||null,querySelectorAll:q=>q==='[data-panel]'?panels:q==='.step'?stepElements:[],createElement:tag=>new Element(tag),addEventListener:()=>{}};
 const windowObject={addEventListener:()=>{},scrollTo:()=>{},open:()=>{}};
-const response={ok:true,status:200,headers:{get:()=> 'application/json'},text:async()=>JSON.stringify({session:'test-session',installer_version:'0.1.5.2-alpha.10',ubuntu:{url:'https://example.invalid/ubuntu.img'}})};
+const response={ok:true,status:200,headers:{get:()=> 'application/json'},text:async()=>JSON.stringify({session:'test-session',installer_version:'0.1.5.2-alpha.11',ubuntu:{url:'https://example.invalid/ubuntu.img'}})};
 class EventSourceStub{constructor(){this.onmessage=null;this.onerror=null}}
 const context={console,document,window:windowObject,location:{pathname:'/w/test/'},fetch:async()=>response,EventSource:EventSourceStub,setTimeout:()=>1,clearTimeout:()=>{},Date,JSON,Math,Number,String,Array,Object,Error,Promise};
 context.globalThis=context;

@@ -1,4 +1,4 @@
-# v0.1.5.2-alpha.10 Dependency Inventory
+# v0.1.5.2-alpha.11 Dependency Inventory
 
 ## Included in the operator package
 
@@ -20,6 +20,15 @@ SHA-256: f26081f438319757f8a1b46d7d0b2c5ec7583d4038e485e0aa725cfde7885fff
 ```
 
 The packaged executable is preferred and normally avoids this download and local compile.
+
+## Hosted RADIUS server image
+
+The package ships the hosted RADIUS server's container image, `prebuilt/aruba-manager-radius-amd64.tar.gz` (with its SHA-256 file): the official FreeRADIUS 3.2.7 image, pinned by the digest below, plus this package's own overlay and wrapper (`app-source/radius/`). The installer verifies it, puts it on the VM's payload media and the VM loads it with `docker load`, so no registry access is needed. `tools/check_radius_bundle.py` (used when the package was made) proves that the image's first layers are exactly the pinned base image's, that the added layers are the package's own files byte for byte, and that the default test certificates were removed. If the file is absent the VM tries to build the image from Docker Hub instead (best effort).
+
+```text
+freeradius/freeradius-server:3.2.7-alpine
+sha256:3f9e2bc5b2645a8c152cef9055eff633a15995c7f272b1f6e62583b336b39622
+```
 
 ## Ubuntu cloud image
 

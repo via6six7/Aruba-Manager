@@ -1,10 +1,25 @@
-ARUBA MANAGER v0.1.5.2-alpha.10 VALIDATION RESULTS
+ARUBA MANAGER v0.1.5.2-alpha.11 VALIDATION RESULTS
 Generated: 2026-11-23
 Embedded application: v0.1.4.5 (release number unchanged; application source changed substantially)
 Built on: v0.1.5.1-alpha.2 (web GUI freeze fix), which this package keeps.
 Supersedes v0.1.5.2-alpha.1 to -alpha.6, which should not be installed (see the real access point and Proxmox sections below).
 
 PASSED
+- alpha.11 (the RADIUS container shipped and run for real, a temporary first-login user, AP icons by model): THE CONTAINER WAS RUN FOR REAL. The official FreeRADIUS 3.2.7 image (the pinned digest, fetched with a digest-verifying
+  client) plus this package's overlay and wrapper was started unprivileged, read-only and with no capabilities: against it, from a second container, PAP, MAC authentication, MS-CHAPv2 (the inner method of PEAP) and accounting were
+  accepted or refused correctly, the user's VLAN came back in the answer, a wrong shared secret got no answer, an unregistered client got no answer, a published change of a user or a certificate was loaded by a live reload, a deliberately broken
+  file was refused by the pre-check with the first error shown and the old configuration kept serving, and a new access point made the wrapper restart the server (found by this run: FreeRADIUS does not re-read clients on a reload). The same checks then ran on
+  the real compose stack against the real manager on PostgreSQL (54 checks: files and volumes, the status the container writes back, a password change and a disabled user taking effect, certificate rotation, turning the server off, no password or
+  secret in the container log) and the debug mode (`RADIUS_DEBUG=1`) was run. Found and fixed by running it: the image installs under /opt and keeps its configuration readable by root only (the first start failed on both), the stock test
+  certificates were removed from the image, non-EAP MS-CHAPv2 had no authenticate entry, the failure reason shown was the wrong lines, and the client-list restart. The image ships in the package (`prebuilt/aruba-manager-radius-amd64.tar.gz`): the installer verifies it,
+  the VM verifies it again and loads it with `docker load` (the archive was loaded back into a Docker daemon with its tag, user and labels intact), and `tools/check_radius_bundle.py` proves its first layers are exactly the pinned base image's and that the layers
+  added are the package's own files byte for byte. The installer's temporary user (`wifi-test`, a generated 14-character password shown on the credentials panel, the final screen and the recovery note; created by `python -m app.radius_seed` with the password on
+  standard input, expiring after 14 days, shown on the RADIUS page as a banner) is covered by Go tests of the guest script (the password is on standard input only, never echoed, cleared before the configuration file is shredded), of the ISO and the recovery note,
+  by pytest of the seed step (once or twice, bad input, audit with no actor), and by the real stack: the seed command exactly as the guest runs it, then the temporary user signing in through the real container. AP icons: the catalog's 97 models are served with
+  their kind of unit; the model is validated on save (unknown refused, normalised, older layouts load); 6 node checks of the drawings (every catalog form factor maps to the same picture on both sides, each picture stays inside its disc, all are different, colours
+  say what is true); the placement, the inspector, the inventory-model path and the legend were driven in headless Edge and the pictures were looked at.
+  NOT RUN: a full PEAP login from a real device or supplicant. An EAP test client (`eapol_test`) could not be used in the build environment (the tool that was available was refused permission, and that was not worked around), so only the inner method and the TLS
+  configuration's start-up were exercised. The same goes for everything on a real access point and for the image's build from Docker Hub on a VM.
 - alpha.10 (hosted RADIUS server, and RADIUS profiles in the AP settings editor): TESTED: the NT hash (pure-Python MD4) against published vectors; every generated file (clients, users, MAC list), including refusal of
   a user name or a secret that would inject a configuration line; the certificates (a CA of RSA 3072 and a server certificate of RSA 2048, chain, name, validity); the API with its audit trail, the
   administrator-password reveal and its lockout; the `auth_server` settings group (preview with the secret masked, one guarded transaction, read-back, rollback, undo of a new profile) against imitation APs;
@@ -78,23 +93,24 @@ PASSED
 - go vet ./... for linux/amd64, windows/amd64 and windows/arm64 (Go 1.27.3)
 - go test ./... on linux/amd64: 72 Go test functions, all passing (they verify the application source against its manifest)
 - Windows AMD64 and ARM64 executables rebuilt with Go 1.27.3 (-trimpath -buildvcs=false -s -w -H=windowsgui,
-  main.version=0.1.5.2-alpha.10, main.commit=packaged-prebuilt): PE machine 0x8664 / 0xAA64, GUI subsystem; a second build from the
+  main.version=0.1.5.2-alpha.11, main.commit=packaged-prebuilt): PE machine 0x8664 / 0xAA64, GUI subsystem; a second build from the
   same source is bit-identical; each executable contains the new version string and no trace of the old one
-- application tests (scripts/verify.sh steps, run through an equivalent environment): 912 pytest passed, including
+- application tests (scripts/verify.sh steps, run through an equivalent environment): 929 pytest passed, including
     backups/scheduler/off-host copies, diff, identity parsing against the real AP-325 captures, diagnostics collector against an
     in-process SSH server imitating an Aruba CLI, sites/floor plans API, the heat-map maths (run under node against hand-computed
     values), the security/network-config analysis, live-reading parsers, the help content and search (under node), and static-asset
     and Content-Security-Policy guards; Python compileall; node --check of every browser script; bash -n of every script
 - mutation checks: deliberately broken copies of the scheduler/diff, collector, masking, API permission, RF maths, analysis, parser and
   search code were each caught by at least one test (several gaps found this way were fixed before packaging)
-- headless-browser run of the REAL web GUI scripts with stubbed API data: 64 scenarios (dashboard, backups, diagnostics, sites and
-  floor editor with drawing/scale/save, security, network services and the settings editor, clusters, firmware, heat map v2, RADIUS, guests and clients, help), zero JavaScript errors, no secret value
+- headless-browser run of the REAL web GUI scripts with stubbed API data: 65 scenarios (dashboard, backups, diagnostics, sites and
+  floor editor with drawing/scale/save, security, network services and the settings editor, clusters, firmware, heat map v2 with AP icons, RADIUS, guests and clients, help), zero JavaScript errors, no secret value
   present in any rendered page, viewer role read-only
 - real-stack Docker tests on PostgreSQL with a worker container (derived image = the existing application image with this
   package's application/ and alembic/ copied over it), each upgrading a database that held legacy backups made by the previous code:
     * migration chain 0003 -> 0004 -> 0005 -> 0006 -> 0007 -> 0008 -> 0009 -> 0010 -> 0011 -> 0012 applied
+    * RADIUS with the REAL FreeRADIUS container on the real volumes (the shipped image, the installer's seed step, PAP / MAC / MS-CHAPv2, live reload, rotation, off): included in the 54 checks below
     * RADIUS, manager side: 38/38 checks (certificates, the files on the shared volume and their modes, users / MAC addresses / clients, the audited reveal and its lockout, writing manager-radius into an
-      imitation AP over real SSH with read-back, no secret in any job or audit record). Final regression of the whole tree: the four real-stack runs (general, settings, firmware, RADIUS) 160/160, no tracebacks in any container log
+      imitation AP over real SSH with read-back, no secret in any job or audit record). Final regression of the whole tree: the four real-stack runs (general, settings, firmware, RADIUS with the real container) 176/176 (72 + 25 + 25 + 54), no tracebacks in any container log
     * diagnostics: 16/16 checks (real SSH from the worker to an imitation CLI, 2 MiB of prompt-lookalike output intact, masking,
       raw/masked downloads audited, retention)
     * sites and maps: 19/19 (3 MiB plan through the real HTTPS server, byte-identical round trip, size limits, revision guard,
@@ -106,24 +122,23 @@ PASSED
       a different host key refused, a new backup labelled and copied off-host
     No traceback in the API or worker logs in the migration, sites, help, diagnostics and live-reading runs. The SFTP run logs exactly
     two, for the two jobs it fails on purpose (wrong password, wrong host key); the worker logs any failed job with its traceback.
-- application source manifest (236 listed files), archive (237 with the manifest) and fingerprints regenerated and verified by the packaging tools
+- application source manifest (241 listed files), archive (242 with the manifest) and fingerprints regenerated and verified by the packaging tools
 - the finished archives were extracted fresh into empty directories and checked: the .tar.gz, the .zip and the source tree are
-  byte-identical (292 files, script permissions kept); the packaging tools report every list, the application archive and both
-  fingerprints as matching; the embedded application archive's 236 manifest entries verify and the full application test suite
-  (912 tests) passes when run from that extraction, which is exactly what the VM builds from
+  byte-identical (300 files, script permissions kept); the packaging tools report every list, the application archive and both
+  fingerprints as matching; the embedded application archive's 241 manifest entries verify and the full application test suite
+  (929 tests) passes when run from that extraction, which is exactly what the VM builds from
 - on a Windows workstation, from the extracted ZIP under a 185-character root (the longest packaged file path was then 258 characters):
-  Verify-Package.ps1 verified 291 files with no unmanifested files. Windows PowerShell 5.1 cannot open a path of 260 characters or
+  Verify-Package.ps1 verified 299 files with no unmanifested files. Windows PowerShell 5.1 cannot open a path of 260 characters or
   more: a first attempt with a longer root failed with "Missing" for files that were present, so extract to a short folder such as
   C:\ArubaManager;
   the launcher's own Get-SourceFingerprint function reproduces the stamped fingerprint for both architectures (so the prebuilt
-  executables are used); the installer tests compiled for Windows and run natively: 71 passed, 1 skipped (the bash-execution test is
+  executables are used); the installer tests compiled for Windows and run natively: 77 passed, 1 skipped (the bash-execution test is
   Unix-only by design), 0 failed
 
 NOT PERFORMED
 - a live Proxmox install of THIS package (alpha.10); alpha.2 was installed (see above) and the installer logic is unchanged, but this
   application has not yet run on a VM against real APs
-- THE FREERADIUS CONTAINER: its image could not be pulled or built where this package was made, so it was never started. The overlay configuration (EAP, PEAP inner tunnel, files module, the reload
-  wrapper), a PEAP / MSCHAPv2 exchange with a real device, MAC authentication, VLAN assignment and accounting have NOT been run; neither has the best-effort image build on the VM or the UDP firewall rule on a real VM
+- a PEAP login from a real device or supplicant against the RADIUS container, anything with a real access point, the UDP firewall rule on a real VM, the VM-side `docker load` of the shipped image on a real VM (the same archive was loaded into a Docker daemon here), and the image's build from Docker Hub
 - the heat map against a real site survey (calibration was only exercised with synthetic readings)
 - a firmware upgrade on any real AP (never run), the firmware port on a real VM (the installer change is covered by script tests only), and the AP's behaviour while it downloads and reboots
 - settings editing, WPA3 and the new SSID options on anything but the one AP-325 above (no Instant 8 AP, no AP-315, no other AOS 10 release), a cluster MEMBER's output,

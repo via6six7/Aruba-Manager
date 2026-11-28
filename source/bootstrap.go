@@ -30,6 +30,11 @@ type bootstrapConfig struct {
 	PrebuiltImagesSHA256  string   `json:"prebuilt_images_sha256,omitempty"`
 	PrebuiltImagesSize    int64    `json:"prebuilt_images_size,omitempty"`
 	PrebuiltImagesArchive string   `json:"prebuilt_images_archive,omitempty"`
+	RadiusImageSHA256     string   `json:"radius_image_sha256,omitempty"`
+	RadiusImageSize       int64    `json:"radius_image_size,omitempty"`
+	RadiusTempUsername    string   `json:"radius_temp_username,omitempty"`
+	RadiusTempPassword    string   `json:"radius_temp_password,omitempty"`
+	RadiusTempDays        int      `json:"radius_temp_days,omitempty"`
 	HTTPProxy             string   `json:"http_proxy,omitempty"`
 	NoProxy               []string `json:"no_proxy,omitempty"`
 	CABundlePEM           string   `json:"ca_bundle_pem,omitempty"`
@@ -55,6 +60,18 @@ func randomAlphabetString(n int, alphabet string) (string, error) {
 func randomPassword(n int) (string, error) {
 	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*()-_=+"
 	return randomAlphabetString(n, alphabet)
+}
+
+// The hosted RADIUS server's defaults: the standard RADIUS ports, and the temporary user the installer creates for a first 802.1X test (typed on a phone, so no punctuation and no look-alike characters).
+const (
+	radiusAuthPort     = 1812
+	radiusAcctPort     = 1813
+	radiusTempUsername = "wifi-test"
+	radiusTempDays     = 14
+)
+
+func randomRadiusTempPassword() (string, error) {
+	return randomAlphabetString(14, "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789")
 }
 
 func randomConsolePassword() (string, error) {
@@ -365,6 +382,10 @@ image_bundle_path=""
 if [[ -f "$payload_root/IMAGES.TGZ" ]]; then
   image_bundle_path="$payload_root/IMAGES.TGZ"
 fi
+radius_image_path=""
+if [[ -f "$payload_root/RADIUS.TGZ" ]]; then
+  radius_image_path="$payload_root/RADIUS.TGZ"
+fi
 
 # Outbound proxy and corporate trust must be configured before the first
 # apt-get: many enterprise networks reach the internet only through an HTTP
@@ -472,6 +493,11 @@ fw_port=8089
 radius_auth_port=1812
 radius_acct_port=1813
 [[ "$fw_port" != "$https_port" ]] || { echo "The GUI port must differ from the firmware port ($fw_port)" >&2; exit 1; }
+radius_image_sha256="$(jq -r '.radius_image_sha256 // empty' "$cfg")"
+radius_image_size="$(jq -r '.radius_image_size // 0' "$cfg")"
+radius_temp_username="$(jq -r '.radius_temp_username // empty' "$cfg")"
+radius_temp_password="$(jq -r '.radius_temp_password // empty' "$cfg")"
+radius_temp_days="$(jq -r '.radius_temp_days // 14' "$cfg")"
 prebuilt_images_sha256="$(jq -r '.prebuilt_images_sha256 // empty' "$cfg")"
 prebuilt_images_size="$(jq -r '.prebuilt_images_size // 0' "$cfg")"
 if [[ -n "$prebuilt_images_sha256" ]]; then
@@ -636,7 +662,24 @@ else
   run_with_heartbeat "Built container image verification" 3m \
     ./scripts/verify-runtime-images.sh
 fi
-status radius "Building the optional hosted RADIUS server image (best effort: the manager works without it)"
+status radius "Preparing the hosted RADIUS server image"
+radius_ready=false
+if [[ -n "$radius_image_sha256" ]]; then
+  if [[ "$radius_image_sha256" =~ ^[0-9a-f]{64}$ && -n "$radius_image_path" && -f "$radius_image_path" && "$(stat -c '%s' "$radius_image_path")" == "$radius_image_size" ]] \
+      && printf '%s  %s\n' "$radius_image_sha256" "$radius_image_path" | sha256sum -c - >/dev/null 2>&1; then
+    if run_with_heartbeat "Hosted RADIUS server image load" 10m docker load --input "$radius_image_path" \
+        && docker image inspect aruba-manager-radius:0.1.4.5 >/dev/null 2>&1; then
+      radius_ready=true
+      echo "The hosted RADIUS server image shipped with this package was loaded (no registry access was needed)."
+    else
+      echo "The shipped RADIUS server image could not be loaded; trying to build it instead." >&2
+    fi
+  else
+    echo "The shipped RADIUS server image failed its size or checksum check and was NOT used; trying to build it instead." >&2
+  fi
+fi
+if [[ "$radius_ready" != "true" ]]; then
+status radius "Building the hosted RADIUS server image (best effort: the manager works without it)"
 radius_proxy_args=()
 if [[ -n "${proxy_url:-}" ]]; then
   for proxy_variable in HTTP_PROXY HTTPS_PROXY http_proxy https_proxy; do
@@ -648,6 +691,7 @@ if DOCKER_BUILDKIT=1 run_with_heartbeat "Hosted RADIUS server image build (optio
   echo "The hosted RADIUS server image was built."
 else
   echo "The hosted RADIUS server image could NOT be built (Docker Hub unreachable from this VM?). Everything else works; the RADIUS page will say the server is not running." >&2
+fi
 fi
 
 cat >/usr/local/sbin/aruba-manager-up <<'UP'
@@ -810,10 +854,19 @@ if [[ "$ready" != "true" ]]; then
   docker compose logs --no-color --timestamps --tail=250 api migrate worker db >&2 || true
   exit 1
 fi
+if [[ -n "${radius_temp_username:-}" && -n "${radius_temp_password:-}" ]]; then
+  status radius_user "Turning on the hosted RADIUS server and creating the temporary first-login user"
+  if seed_out="$(printf '%s\n' "$radius_temp_password" | docker compose exec -T api /venv/bin/python -m app.radius_seed "$app_hostname" "$radius_temp_username" "$radius_temp_days" 2>&1)"; then
+    echo "RADIUS: ${seed_out//$'\n'/; }"
+  else
+    echo "The RADIUS first-login user could not be created (the rest of the installation is unaffected): ${seed_out}" >&2
+  fi
+fi
 printf '%s\n' "$readiness_json" >/var/lib/aruba-manager-installer/health.json
 jq -n --arg release "$release" --arg instance_id "$instance_id" --arg url "https://${app_hostname}:${https_port}/" \
   '{status:"ready",release:$release,instance_id:$instance_id,url:$url}' >/var/lib/aruba-manager-installer/result.json
 chmod 600 /var/lib/aruba-manager-installer/result.json /var/lib/aruba-manager-installer/health.json
+radius_temp_password=""
 shred -u /var/lib/aruba-manager-installer/APP.CFG || rm -f /var/lib/aruba-manager-installer/APP.CFG
 rm -f /var/lib/aruba-manager-installer/APP.TGZ
 docker compose ps -a
@@ -883,6 +936,15 @@ func buildBootstrapISO(path, appSourceDir string, cfg bootstrapConfig, req Insta
 		cfg.PrebuiltImagesArchive = "docker-save-gzip-v1"
 	}
 
+	radiusImage, err := locatePrebuiltRadiusImage(appSourceDir)
+	if err != nil {
+		return err
+	}
+	if radiusImage != nil {
+		cfg.RadiusImageSHA256 = radiusImage.SHA256
+		cfg.RadiusImageSize = radiusImage.Size
+	}
+
 	raw, err := json.Marshal(cfg)
 	if err != nil {
 		return err
@@ -916,6 +978,9 @@ func buildBootstrapISO(path, appSourceDir string, cfg bootstrapConfig, req Insta
 	}
 	if bundle != nil {
 		entries = append(entries, isoEntry{Name: "IMAGES.TGZ", Alias: "IMAGES.TGZ", Path: bundle.Path})
+	}
+	if radiusImage != nil {
+		entries = append(entries, isoEntry{Name: "RADIUS.TGZ", Alias: "RADIUS.TGZ", Path: radiusImage.Path})
 	}
 	return createRockRidgeISO(path, "CIDATA", entries)
 }

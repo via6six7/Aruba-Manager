@@ -26,6 +26,7 @@ case " $* " in
   *" -XC "*) if [ -e "$STATE/check_fail" ]; then echo "Error: /managed/server.pem: certificate verify failed"; exit 1; fi; echo "Configuration appears to be OK"; exit 0 ;;
 esac
 echo "started" >> "$STATE/log"
+echo "$*" >> "$STATE/args"
 echo $$ > "$STATE/pid"
 trap 'echo HUP >> "$STATE/log"' HUP
 trap 'exit 0' TERM INT
@@ -34,7 +35,7 @@ while true; do sleep 0.1; done
 
 
 @pytest.fixture
-def box(tmp_path):
+def box(tmp_path, request):
     root = tmp_path
     for name in ("managed", "status", "state", "bin", "etc/raddb/mods-available", "etc/raddb/mods-enabled", "etc/raddb/sites-enabled"):
         (root / name).mkdir(parents=True)
@@ -47,7 +48,7 @@ def box(tmp_path):
     (root / "bin/radiusd").chmod(0o755)
     env = {**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}", "FAKE_STATE": str(root / "state"), "RADIUS_MANAGED_DIR": str(root / "managed"), "RADIUS_STATUS_DIR": str(root / "status"),
            "RADIUS_WORK_DIR": str(root / "work"), "RADIUS_OVERLAY_DIR": str(RADIUS / "overlay"), "RADIUS_HEALTHY_FILE": str(root / "healthy"), "RADIUS_CHECK_LOG": str(root / "check.log"),
-           "RADIUS_CONF_ROOT": str(root / "etc"), "RADIUS_POLL_SECONDS": "0.1"}
+           "RADIUS_CONF_ROOT": str(root / "etc"), "RADIUS_POLL_SECONDS": "0.1", **getattr(request, "param", {})}
     # A test run started under `nohup` (or by a parent that ignores SIGHUP) would hand an ignored SIGHUP down to the fake server, and a shell cannot trap a signal that was ignored on entry:
     # restore the default so that the reload (HUP) is really delivered, as it is in a container.
     process = subprocess.Popen(["sh", str(RADIUS / "entrypoint.sh")], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
@@ -152,3 +153,52 @@ def test_a_server_that_dies_is_started_again_and_losing_the_certificate_stops_it
     before = len(log(root))
     time.sleep(0.5)
     assert len(log(root)) == before                                      # and nothing is started while there is no key
+
+
+def test_a_change_of_access_points_restarts_the_server_because_a_hup_does_not_reread_clients(box):
+    root, _ = box
+    (root / "managed/clients.conf").write_text("client ap-1 {\n    ipaddr = 10.0.0.1\n}\n")
+    publish(root, 1)
+    assert until(lambda: status(root) == "1 ok: loaded") and until(lambda: log(root) == ["started"])
+    (root / "managed/clients.conf").write_text("client ap-1 {\n    ipaddr = 10.0.0.1\n}\nclient ap-2 {\n    ipaddr = 10.0.0.2\n}\n")
+    publish(root, 2)
+    assert until(lambda: status(root) == "2 ok: loaded") and until(lambda: log(root).count("started") == 2)
+    assert "HUP" not in log(root)                                        # a restart, not a reload: the new process reads the new client list
+    publish(root, 3)                                                     # the access points did not change: back to a plain reload
+    assert until(lambda: status(root) == "3 ok: loaded") and until(lambda: log(root)[-1] == "HUP")
+    assert log(root).count("started") == 2
+
+
+def test_a_failed_check_with_new_access_points_leaves_the_running_server_alone(box):
+    root, _ = box
+    (root / "managed/clients.conf").write_text("client ap-1 {\n    ipaddr = 10.0.0.1\n}\n")
+    publish(root, 1)
+    assert until(lambda: log(root) == ["started"])
+    (root / "state/check_fail").write_text("")
+    (root / "managed/clients.conf").write_text("client ap-1 {\n    ipaddr = 10.0.0.1\n}\nclient ap-2 {\n    ipaddr = 10.0.0.2\n}\n")
+    publish(root, 2)
+    assert until(lambda: status(root).startswith("2 failed:"))
+    time.sleep(0.5)
+    assert log(root) == ["started"] and (root / "healthy").exists()      # not restarted either: the old server keeps answering
+
+
+def test_the_server_is_started_without_a_trace_unless_debugging_is_asked_for(box):
+    root, _ = box
+    publish(root, 1)
+    assert until(lambda: (root / "state/args").exists())
+    args = (root / "state/args").read_text()
+    assert "-X" not in args.split() and "-f" in args.split() and "-l stdout" in args       # the trace shows passwords: never on by default
+
+
+@pytest.mark.parametrize("box", [{"RADIUS_DEBUG": "1"}], indirect=True)
+def test_debugging_adds_the_trace_flag_only_when_the_variable_is_exactly_1(box):
+    root, _ = box
+    publish(root, 1)
+    assert until(lambda: (root / "state/args").exists())
+    assert "-X" in (root / "state/args").read_text().split()
+
+
+def test_the_wrapper_finds_the_images_opt_layout(tmp_path):
+    """The official image keeps radiusd in /opt/sbin and its configuration in /opt/etc/raddb (found by running the real image): the search must look there first."""
+    text = (RADIUS / "entrypoint.sh").read_text()
+    assert 'PATH="/opt/sbin:/opt/bin:$PATH"' in text and '"${RADIUS_CONF_ROOT:-/opt/etc}"' in text

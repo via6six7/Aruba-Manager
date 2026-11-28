@@ -166,7 +166,7 @@
 - [ ] The first full deployment reaches `/readyz` and presents the generated application credentials.
 - [ ] Record total elapsed time, VM CPU/RAM, Proxmox storage type, and WAN throughput for Beta sizing.
 
-## v0.1.5.2-alpha.10 feature acceptance (manual, on a real VM with a real AP)
+## v0.1.5.2-alpha.11 feature acceptance (manual, on a real VM with a real AP)
 
 Run these after the install reaches `/readyz` and the GUI loads. Everything below was tested against fixtures, imitation CLI
 servers and a real PostgreSQL stack, but not against a real access point except where a real capture was used.
@@ -203,12 +203,14 @@ servers and a real PostgreSQL stack, but not against a real access point except 
 - [ ] Heat map v2: on Channels, press Suggest with two or more APs on a band, read the text, press Apply, then Undo; confirm Undo restores the channels and that nothing reaches an AP (this only edits the plan).
 - [ ] Heat map v2: choose the Measure tool, click at least three places where you can read the real signal (phone or laptop at different distances from one AP), type the readings, press Calibrate and compare the error with what you see; apply the exponent, Save, reload, and confirm the readings and the exponent were kept.
 - [ ] Heat map v2: turn on Weakest places, confirm five numbered rings appear, and download the PNG and the HTML report; open the report in a browser, check the figures against the screen, and print it to PDF.
-- [ ] RADIUS (lab only; the container has never been run against a real AP): on the VM `docker image ls aruba-manager-radius` shows the image (if not, `docker compose --profile radius build radius` where Docker Hub is reachable) and `docker compose --profile radius ps` shows it running.
-- [ ] RADIUS: Turn on with a server name; confirm the status reaches "Running the current configuration" within a minute, then download the CA certificate. If it says "Rejected the new configuration", copy the message and `docker compose --profile radius logs radius`.
-- [ ] RADIUS: Add user, add your lab AP under Access points, press Write to the access point, and confirm `show running-config` on the AP has `wlan auth-server manager-radius` with this VM's address and ports 1812 / 1813.
-- [ ] RADIUS: create a WPA2-Enterprise SSID naming manager-radius on that one AP, install the CA certificate on a phone, connect with the user's name and password (PEAP, MSCHAPv2), and record what the phone and the container log say. Then disable the user and confirm the next attempt is refused.
+- [ ] Network Services: Edit "RADIUS servers", add a profile with a secret, preview (the secret must show as <redacted>), apply, then remove it; confirm an SSID's profile that uses a server blocks removing it.
+- [ ] RADIUS (lab only; a PEAP login from a real device has not been run): on the VM `docker image ls aruba-manager-radius` shows the image loaded from the package and `docker compose --profile radius ps` shows it running and healthy; the installer's log says the shipped image was loaded.
+- [ ] RADIUS: the page opens with the server already on and a banner for the temporary user `wifi-test`. Confirm the status says "Running the current configuration", download the CA certificate, and confirm the password the installer showed is NOT displayed anywhere on the page.
+- [ ] RADIUS: add your lab AP under Access points, press Write to the access point, and confirm `show running-config` on the AP has `wlan auth-server manager-radius` with this VM's address and ports 1812 / 1813 (the container restarts for about a second when an AP is added).
+- [ ] RADIUS: create a WPA2-Enterprise SSID naming manager-radius on that one AP, install the CA certificate on a phone, connect with `wifi-test` and the password from the installer (PEAP, MSCHAPv2), and record what the phone and `docker compose --profile radius logs radius` say. Then disable the user and confirm the next attempt is refused; replace the temporary user with a real one.
 - [ ] RADIUS: Show secret for the AP (wrong password refused, right password shows 24 characters, hidden again after 30 seconds) and confirm the audit log lists the attempts without the secret.
 - [ ] RADIUS: from a machine outside the AP networks, confirm UDP 1812 and 1813 on the VM get no answer.
-- [ ] Network Services: Edit "RADIUS servers", add a profile with a secret, preview (the secret must show as <redacted>), apply, then remove it; confirm an SSID's profile that uses a server blocks removing it.
+- [ ] Installer: confirm the credentials panel, the final screen and the recovery note show the Wi-Fi (RADIUS) test user, its password and the server's address and ports.
+- [ ] AP icons: on Sites & Maps choose a model in the AP model list, place an access point and confirm it is drawn with the picture for its kind of unit (open "AP icons" for the legend); change the model in the AP's panel and see the picture change; link an inventory AP and confirm it takes that AP's model; save, reload, and download the picture and the report to confirm the icons and models appear in them.
 - [ ] Record anything that looked wrong, with the page, the AP model and firmware.
 

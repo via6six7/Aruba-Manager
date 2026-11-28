@@ -10,7 +10,7 @@
 <div class="shell">
   <header>
     <div class="brand"><div class="logo">A</div><div><strong>Aruba Standalone Manager</strong><span>One-click Proxmox installation</span></div></div>
-    <div class="version" id="versionLabel">v0.1.5.2-alpha.10</div>
+    <div class="version" id="versionLabel">v0.1.5.2-alpha.11</div>
   </header>
   <div class="body">
     <aside>
@@ -155,6 +155,9 @@
             <div class="credential"><span>One-time application password</span><code id="deploymentAppPassword"></code></div>
             <div class="credential"><span>Linux username</span><code id="deploymentLinuxUser"></code></div>
             <div class="credential"><span>Temporary Linux console password</span><code id="deploymentLinuxPassword"></code></div>
+            <div class="credential"><span>Wi-Fi (RADIUS) test user</span><code id="deploymentRadiusUser"></code></div>
+            <div class="credential"><span>Temporary Wi-Fi (RADIUS) test password</span><code id="deploymentRadiusPassword"></code></div>
+            <div class="credential wide"><span>RADIUS server for your access points (UDP ports)</span><code id="deploymentRadiusServer"></code></div>
             <div class="credential wide"><span>SSH private key</span><code id="deploymentSSHKey"></code></div>
           </div>
           <button id="downloadRecoveryEarly" class="secondary">Save recovery note now</button>
@@ -162,7 +165,7 @@
         <div class="progress-shell"><div class="progress-bar"><span id="progressFill"></span></div><div class="progress-meta"><strong id="phaseLabel">Waiting</strong><span id="percentLabel">0%</span></div></div>
         <div id="log" class="log"></div>
         <div id="cleanupAttention" class="notice warn hidden"><strong>Temporary access cleanup needs attention.</strong><p id="cleanupMessage"></p><button id="retryCleanup" class="secondary">Retry automatic cleanup</button></div>
-        <div id="success" class="success hidden"><div class="success-mark">✓</div><h2>Aruba Manager is ready</h2><p id="successUrl"></p><div class="credential"><span>One-time application administrator password</span><code id="successPassword"></code></div><div class="credential"><span>Temporary Linux console recovery password</span><code id="successLinuxPassword"></code></div><div id="cleanupSuccess" class="cleanup-state"></div><div class="action-line center"><button id="downloadRecovery" class="secondary">Save recovery note</button><button id="openProduct">Open Aruba Manager</button></div><p class="small">Change the password immediately. The recovery note contains the SSH key location and deployment record.</p></div>
+        <div id="success" class="success hidden"><div class="success-mark">✓</div><h2>Aruba Manager is ready</h2><p id="successUrl"></p><div class="credential"><span>One-time application administrator password</span><code id="successPassword"></code></div><div class="credential"><span>Temporary Linux console recovery password</span><code id="successLinuxPassword"></code></div><div class="credential"><span>Wi-Fi (RADIUS) test user and temporary password</span><code id="successRadius"></code></div><div id="cleanupSuccess" class="cleanup-state"></div><div class="action-line center"><button id="downloadRecovery" class="secondary">Save recovery note</button><button id="openProduct">Open Aruba Manager</button></div><p class="small">Change the password immediately. The recovery note contains the SSH key location and deployment record.</p></div>
       </section>
 
       <div class="footer"><button id="back" class="secondary hidden">Back</button><div class="spacer"></div><button id="next">Continue</button></div>

@@ -4,6 +4,7 @@ These tags reconstruct the supplied distribution snapshots. Commit dates record 
 
 | Package tag | Change recorded in the distribution |
 |---|---|
+| [v0.1.5.2-alpha.11](https://github.com/via6six7/Aruba-Manager/tree/v0.1.5.2-alpha.11) | Model-specific AP icons on floor plans, a temporary RADIUS test account with a generated password, and installer support for a bundled FreeRADIUS image. The image is omitted from the archived ZIP. |
 | [v0.1.5.2-alpha.10](https://github.com/via6six7/Aruba-Manager/tree/v0.1.5.2-alpha.10) | Optional hosted FreeRADIUS service and management interface. |
 | [v0.1.5.2-alpha.9](https://github.com/via6six7/Aruba-Manager/tree/v0.1.5.2-alpha.9) | Heat map updates including interference, height and calibration. |
 | [v0.1.5.2-alpha.8](https://github.com/via6six7/Aruba-Manager/tree/v0.1.5.2-alpha.8) | Firmware image library and per-AP upgrade workflow. |
@@ -22,6 +23,8 @@ These tags reconstruct the supplied distribution snapshots. Commit dates record 
 | [patch/v0.1.4-builder-dependencies](https://github.com/via6six7/Aruba-Manager/tree/patch/v0.1.4-builder-dependencies) | Standalone patch for missing test dependencies in the appliance build. |
 | [v0.1.4-windows-gui-fix](https://github.com/via6six7/Aruba-Manager/tree/v0.1.4-windows-gui-fix) | Desktop launcher for Windows and Linux alongside the appliance source. |
 
-The next available snapshot after alpha.2 was alpha.4. No standalone v0.1.5.2-alpha.3 was supplied. The supplied alpha.11 archives exceeded the import transfer limit and are pending.
+The next available snapshot after alpha.2 was alpha.4. No standalone v0.1.5.2-alpha.3 was supplied.
+
+The alpha.11 row in the archive index identifies the reduced ZIP. All 298 available entries in its top-level package checksum list matched. The only absent entry was `prebuilt/aruba-manager-radius-amd64.tar.gz`. To reproduce the full file set, restore the image from the original alpha.11 distribution and verify it against its included SHA-256 sidecar. Both source manifests matched in full.
 
 See the [archive checksums](ARCHIVES.tsv) for original filenames and SHA-256 hashes. Matching ZIP and tar.gz distributions were compared file by file. Tags retain package file contents, including shipped executables and manifests. A single enclosing distribution directory was removed where present. Git omits empty directories.

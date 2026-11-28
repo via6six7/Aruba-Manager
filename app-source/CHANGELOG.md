@@ -1,8 +1,23 @@
 # Changelog
 
-## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.10, 2026-11-23)
+## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.11, 2026-11-23)
 
 The application release number stays 0.1.4.5 because the packaged installer binaries pin it; the package version changes. Migrations `0004_backups`, `0005_diagnostics`, `0006_sites`, `0007_observations`, `0008_factory_setup`, `0009_settings_apply`, `0010_wireless_options`, `0011_firmware` and `0012_radius` add the schema.
+
+### Changed since v0.1.5.2-alpha.10 (wish list: AP icons per model on the heat map, the FreeRADIUS container included, a temporary first-login user)
+
+- **The hosted RADIUS server is part of the package and was run for real.** The container image ships inside the package (`prebuilt/aruba-manager-radius-amd64.tar.gz`, the pinned official FreeRADIUS 3.2.7 plus this package's overlay); the installer verifies it, puts it on
+  the payload media (`RADIUS.TGZ`) and the VM verifies it again and `docker load`s it, so no Docker Hub access is needed (a missing or failing file falls back to a best-effort build). It uses the standard ports, UDP 1812 and 1813. Run against the real container: PAP, MAC authentication,
+  MS-CHAPv2, accounting, VLAN attributes, live reload, the bad-configuration safeguard, an unregistered client and a wrong shared secret; then the same on the real compose stack with the real manager (54 checks). Not run: a full PEAP login from a real device or supplicant.
+- **Fixed by running it:** the image installs under /opt and keeps its configuration readable by root only (the first start failed on both; the wrapper and Dockerfile now cope, and the stock test certificates are removed); non-EAP MS-CHAPv2 had no authenticate entry; the reason shown for a rejected
+  configuration quoted the wrong lines (now the file, line and error); **a change to the list of access points now restarts the server** because FreeRADIUS does not re-read clients on a reload (a change to users, MAC addresses or certificates is still an uninterrupted reload).
+- **Added: a temporary first-login user.** The installer generates `wifi-test` and a 14-character password (no look-alike characters), shows them on its credentials panel, the final screen and the recovery note, and the first boot creates the user through `python -m app.radius_seed`
+  (the password on standard input, never on a command line or in a log; an encrypted NT hash only; expires after 14 days; safe to run twice). The RADIUS page shows a banner while it exists. The installer also turns the RADIUS server on.
+- **Added: `RADIUS_DEBUG=1`** starts the server with a full trace for troubleshooting (it shows passwords: documented as short-term only).
+- **Added: access point models and icons on the heat map.** An AP on the plan has an optional `model` from the platform catalog (`rf/model` serves 97 with bands, Wi-Fi generation and icon); the plan, the exported PNG and the report draw it with the picture for its kind of unit (ceiling, wall plate,
+  remote, outdoor, rugged, hazardous-location, bridge: chosen from the catalog's own form factor, drawn as vectors, not vendor artwork); the model also sets the bands a new AP starts with; an inventory-linked AP takes its model; the layout validates the model and older layouts load unchanged.
+  A legend under the toolbar explains the pictures and colours. The AP icon is larger than the old dot and has a matching click area.
+- Tests: the container wrapper (restart on a new client, debug flag, the image's /opt layout), the seed step, the page banner, the installer (shipped image, ISO, guest script, recovery note, credentials page), the shipped image against its base and sources, AP models and icons (server, node, page).
 
 ### Changed since v0.1.5.2-alpha.9 (wish-list item: a RADIUS server hosted on the manager)
 

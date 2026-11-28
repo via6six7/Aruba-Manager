@@ -49,6 +49,7 @@ async function loadSites() {
     model.materials.forEach((m) => select.append(new Option(`${m.label} (${m.loss_db['5']} dB at 5 GHz)`, m.key)));
     select.value = 'drywall';
   }
+  fpFillApModels();
   $('#add-site-button').disabled = !canWrite();
 }
 
@@ -215,6 +216,54 @@ function closeFloor() {
   $('#floor-empty').classList.remove('hidden');
 }
 
+/* The access point models (from the platform catalog) the server sent, and what an AP on the plan stands for. A model decides the icon and the bands a new AP starts with. */
+function fpModelEntry(name) {
+  if (!name || !fp.model || !fp.model.ap_models) return null;
+  if (!fp.modelIndex || fp.modelIndexSource !== fp.model.ap_models) {
+    fp.modelIndex = new Map(fp.model.ap_models.map((m) => [m.model.toUpperCase(), m]));
+    fp.modelIndexSource = fp.model.ap_models;
+  }
+  return fp.modelIndex.get(String(name).trim().toUpperCase()) || null;
+}
+
+/* The model an AP is drawn as: the one chosen on the plan, else the model of the inventory AP it is linked to (when the catalog knows it), else none. */
+function fpApModel(ap) {
+  if (fpModelEntry(ap.model)) return fpModelEntry(ap.model).model;
+  const linked = ap.access_point_id ? state.aps.find((a) => a.id === ap.access_point_id) : null;
+  const entry = linked ? fpModelEntry(linked.model) : null;
+  return entry ? entry.model : null;
+}
+
+function fpApFamily(ap) {
+  const entry = fpModelEntry(fpApModel(ap));
+  return entry ? entry.icon : 'generic';
+}
+
+/* The toolbar's model list (grouped by kind of unit, in the legend's order) and the legend of the pictures. */
+function fpFillApModels() {
+  const select = $('#fp-ap-model');
+  if (select.options.length || !fp.model.ap_models) return;
+  select.append(new Option('Model not stated (generic icon)', ''));
+  ApIcons.FAMILIES.filter((f) => f.key !== 'generic').forEach((family) => {
+    const models = fp.model.ap_models.filter((m) => m.icon === family.key);
+    if (!models.length) return;
+    const group = document.createElement('optgroup');
+    group.label = family.label;
+    models.forEach((m) => group.append(new Option(`${m.model} (${m.wifi_generation})`, m.model)));
+    select.append(group);
+  });
+  const legend = $('#fp-ap-legend');
+  legend.replaceChildren();
+  ApIcons.FAMILIES.forEach((family) => {
+    const item = document.createElement('div');
+    item.className = 'fp-ap-legend-item';
+    const text = document.createElement('span');
+    text.textContent = family.label;
+    item.append(ApIcons.swatch(family.key, 30, { on: true }), text);
+    legend.append(item);
+  });
+}
+
 async function openFloor(id, keepEdits = false) {
   if (!keepEdits && !fpConfirmLeave()) return;
   const floor = await api(`/api/v1/floors/${id}`);
@@ -267,6 +316,7 @@ function fpUpdateChrome() {
   $('#fp-undo').disabled = !fp.undo.length;
   $$('#fp-toolbar .tool').forEach((button) => { button.disabled = !editable && button.dataset.tool !== 'select'; });
   $('#fp-material').disabled = !editable;
+  $('#fp-ap-model').disabled = !editable;
   const scale = fp.floor && fp.floor.scale_px_per_m;
   const lines = [];
   if (!hasPlan) lines.push(editable ? 'Upload a PNG or JPEG of the floor plan to begin (convert PDF or SVG plans first).' : 'This floor has no plan yet.');
@@ -505,16 +555,16 @@ function fpRender(target) {
   });
   fp.work.aps.forEach((a) => {
     const on = a.on_24 || a.on_5 || a.on_6;
-    ctx.beginPath();
-    ctx.arc(a.x, a.y, 9 * px, 0, Math.PI * 2);
-    ctx.fillStyle = on ? '#47b5ff' : '#6c7a8a';
-    ctx.fill();
-    ctx.lineWidth = (selected('ap', a.id) ? 3.5 : 1.5) * px;
-    ctx.strokeStyle = a.access_point_id ? '#50d49c' : '#ffffff';
-    ctx.stroke();
+    ApIcons.draw(ctx, fpApFamily(a), a.x, a.y, 15 * px, { on, linked: Boolean(a.access_point_id), selected: selected('ap', a.id) });
     ctx.fillStyle = '#ffffff';
     ctx.font = `bold ${12 * px}px sans-serif`;
-    ctx.fillText(a.label, a.x + 13 * px, a.y + 4 * px);
+    ctx.fillText(a.label, a.x + 20 * px, a.y + 1 * px);
+    const model = fpApModel(a);
+    if (model) {
+      ctx.fillStyle = '#b3c2d1';
+      ctx.font = `${10 * px}px sans-serif`;
+      ctx.fillText(model, a.x + 20 * px, a.y + 14 * px);
+    }
   });
   fpDrawOverlays(ctx, px);
   const d = target ? null : fp.drawing;
@@ -606,7 +656,8 @@ function fpSnap(p, shift, anchor) {
 
 function fpHit(p) {
   const reach = 9 / fp.view.zoom;
-  const ap = [...fp.work.aps].reverse().find((a) => Math.hypot(a.x - p.x, a.y - p.y) <= reach * 1.4);
+  const apReach = 17 / fp.view.zoom;                                        // the AP icon is 15 px in radius
+  const ap = [...fp.work.aps].reverse().find((a) => Math.hypot(a.x - p.x, a.y - p.y) <= apReach);
   if (ap) return { type: 'ap', id: ap.id };
   const wall = [...fp.work.walls].reverse().find((w) => segDist(p.x, p.y, w.x1, w.y1, w.x2, w.y2) <= reach * 0.8);
   if (wall) return { type: 'wall', id: wall.id };
@@ -701,7 +752,9 @@ function fpPointerDown(event) {
     const q = fpGridSnap(p);
     const n = fp.work.aps.length + 1;
     const eirp = Object.fromEntries(fp.model.bands.map((b) => [`eirp_${b.key}`, b.default_eirp_dbm]));
-    const ap = { id: fpId('a'), label: `AP ${n}`, x: q.x, y: q.y, access_point_id: null, ...eirp, on_24: true, on_5: true, on_6: false, channel_24: null, channel_5: null, channel_6: null, height_m: null };
+    const entry = fpModelEntry($('#fp-ap-model').value);
+    const has = (band) => !entry || entry.bands.includes(band);              // a model with no 2.4 GHz radio starts with it off
+    const ap = { id: fpId('a'), label: `AP ${n}`, x: q.x, y: q.y, access_point_id: null, model: entry ? entry.model : null, ...eirp, on_24: has('24'), on_5: has('5'), on_6: false, channel_24: null, channel_5: null, channel_6: null, height_m: null };
     fp.work.aps.push(ap);
     fp.sel = { type: 'ap', id: ap.id };
     fpTouch();
@@ -837,10 +890,13 @@ function fpRenderInspector() {
   if (fp.sel.type === 'ap') {
     const inventory = [['', 'Planned AP (not in inventory)'], ...state.aps.map((a) => [a.id, `${a.name || a.address} (${a.model || 'unknown model'})`])];
     box.append(fpField('Label', fpInput('text', item.label, (i) => { if (i.value.trim()) edit(() => { item.label = i.value.trim().slice(0, 64); }, { heat: false }); }, { maxlength: 64 })));
+    fpInspectorModel(box, item, edit);
     box.append(fpField('Inventory AP', fpSelect(inventory, item.access_point_id || '', (v) => edit(() => {
       item.access_point_id = v || null;
       const linked = state.aps.find((a) => a.id === v);
       if (linked && /^AP \d+$/.test(item.label)) item.label = (linked.name || linked.address).slice(0, 64);
+      const entry = linked ? fpModelEntry(linked.model) : null;
+      if (entry && !item.model) fpApplyModel(item, entry);                    // the model of the real AP, when the catalog knows it and none was chosen
     }, { heat: false }))));
     fp.model.bands.forEach((b) => {
       const row = document.createElement('div');

@@ -74,6 +74,9 @@ type InstallResult struct {
 	ApplicationUsername        string   `json:"application_username"`
 	OneTimeApplicationPassword string   `json:"one_time_application_password,omitempty"`
 	OneTimeLinuxPassword       string   `json:"one_time_linux_password,omitempty"`
+	RadiusUsername             string   `json:"radius_username,omitempty"`
+	OneTimeRadiusPassword      string   `json:"one_time_radius_password,omitempty"`
+	RadiusServer               string   `json:"radius_server,omitempty"`
 	LinuxAdminUser             string   `json:"linux_admin_user"`
 	SSHPrivateKeyPath          string   `json:"ssh_private_key_path"`
 	InstanceID                 string   `json:"instance_id"`
@@ -483,7 +486,7 @@ func (a *App) handleRecoveryNote(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="Aruba-Manager-Recovery-Note.txt"`)
-	fmt.Fprintf(w, "Aruba Standalone Manager %s\r\nGenerated: %s\r\nDeployment status: %s\r\n\r\nURL: %s\r\nApplication administrator: %s\r\nOne-time application password: %s\r\nLinux administrator: %s\r\nTemporary Linux console recovery password: %s\r\nSSH private key: %s\r\nVM ID: %d\r\nInstance ID: %s\r\nProxmox authorization: %s\r\nProxmox cleanup: %s\r\nCleanup detail: %s\r\nInstallation error: %s\r\n\r\nApplication login: use the application administrator and one-time application password. The first application login requires a password change.\r\nLinux SSH login: use the Linux administrator and the private key above; SSH password authentication and root login are disabled.\r\nLinux Proxmox console login: use the Linux administrator and temporary Linux console recovery password. Rotate that password after recovery use.\r\n\r\nStore this note securely, then delete it after credentials are transferred to the approved password vault.\r\n", result.ProductVersion, generated, status, result.ApplicationURL, result.ApplicationUsername, result.OneTimeApplicationPassword, result.LinuxAdminUser, result.OneTimeLinuxPassword, result.SSHPrivateKeyPath, result.VMID, result.InstanceID, authorization, result.ProxmoxCleanupStatus, result.ProxmoxCleanupError, result.InstallationError)
+	fmt.Fprintf(w, "Aruba Standalone Manager %s\r\nGenerated: %s\r\nDeployment status: %s\r\n\r\nURL: %s\r\nApplication administrator: %s\r\nOne-time application password: %s\r\nLinux administrator: %s\r\nTemporary Linux console recovery password: %s\r\nSSH private key: %s\r\nRADIUS server (hosted on the VM): %s\r\nTemporary Wi-Fi (RADIUS) test user: %s\r\nTemporary Wi-Fi (RADIUS) test password: %s\r\nVM ID: %d\r\nInstance ID: %s\r\nProxmox authorization: %s\r\nProxmox cleanup: %s\r\nCleanup detail: %s\r\nInstallation error: %s\r\n\r\nApplication login: use the application administrator and one-time application password. The first application login requires a password change.\r\nLinux SSH login: use the Linux administrator and the private key above; SSH password authentication and root login are disabled.\r\nLinux Proxmox console login: use the Linux administrator and temporary Linux console recovery password. Rotate that password after recovery use.\r\nWi-Fi (RADIUS) test user: for 802.1X (PEAP, MS-CHAPv2) on the first SSID you try; it expires after 14 days. Replace it with real users on the RADIUS page, and install the RADIUS CA certificate (download it there) on each device.\r\n\r\nStore this note securely, then delete it after credentials are transferred to the approved password vault.\r\n", result.ProductVersion, generated, status, result.ApplicationURL, result.ApplicationUsername, result.OneTimeApplicationPassword, result.LinuxAdminUser, result.OneTimeLinuxPassword, result.SSHPrivateKeyPath, result.RadiusServer, result.RadiusUsername, result.OneTimeRadiusPassword, result.VMID, result.InstanceID, authorization, result.ProxmoxCleanupStatus, result.ProxmoxCleanupError, result.InstallationError)
 }
 
 func (a *App) runInstall(ctx context.Context, req InstallRequest) (result *InstallResult, retErr error) {
@@ -506,6 +509,10 @@ func (a *App) runInstall(ctx context.Context, req InstallRequest) (result *Insta
 		return nil, err
 	}
 	linuxPassword, err := randomConsolePassword()
+	if err != nil {
+		return nil, err
+	}
+	radiusPassword, err := randomRadiusTempPassword()
 	if err != nil {
 		return nil, err
 	}
@@ -535,6 +542,9 @@ func (a *App) runInstall(ctx context.Context, req InstallRequest) (result *Insta
 		OneTimeApplicationPassword: password,
 		OneTimeLinuxPassword:       linuxPassword,
 		LinuxAdminUser:             req.LinuxAdminUser,
+		RadiusUsername:             radiusTempUsername,
+		OneTimeRadiusPassword:      radiusPassword,
+		RadiusServer:               fmt.Sprintf("%s  (UDP %d authentication, %d accounting)", vmIP.String(), radiusAuthPort, radiusAcctPort),
 		SSHPrivateKeyPath:          strings.TrimSuffix(req.SSHPublicKeyPath, ".pub"),
 		InstanceID:                 instanceID,
 		ProductVersion:             appRelease,
@@ -543,6 +553,7 @@ func (a *App) runInstall(ctx context.Context, req InstallRequest) (result *Insta
 		Notes: []string{
 			"The application and Linux recovery credentials were generated before VM creation so they remain available for console troubleshooting.",
 			"SSH password authentication and direct root login are disabled.",
+			fmt.Sprintf("A temporary Wi-Fi (RADIUS) test user %q was generated and is created on the VM at first boot; it expires after %d days. Use it to try your first 802.1X SSID, then replace it with real users.", radiusTempUsername, radiusTempDays),
 		},
 	}
 	pendingStored := *pending
@@ -564,6 +575,7 @@ func (a *App) runInstall(ctx context.Context, req InstallRequest) (result *Insta
 	}
 	notify("prepare", "Preparing the verified Aruba Manager source and NoCloud first-boot configuration")
 	cfg := bootstrapConfig{SchemaVersion: 1, Release: appRelease, InstanceID: instanceID, AppHostname: req.AppHostname, AppIP: vmIP.String(), HTTPSPort: req.HTTPSPort, APAllowedCIDRs: req.APAllowedCIDRs, AdminAccessCIDR: req.AdminAccessCIDR, AdminUsername: req.AdminUsername, BootstrapPassword: password, Timezone: req.Timezone, GeneratedAt: time.Now().UTC().Format(time.RFC3339), StatusPort: statusPort, StatusToken: statusToken}
+	cfg.RadiusTempUsername, cfg.RadiusTempPassword, cfg.RadiusTempDays = radiusTempUsername, radiusPassword, radiusTempDays
 	if req.HTTPProxy != "" {
 		cfg.HTTPProxy = req.HTTPProxy
 		cfg.NoProxy = guestNoProxy(vmIP.String(), req.AppHostname, req.NoProxy)
@@ -757,7 +769,7 @@ func (a *App) runInstall(ctx context.Context, req InstallRequest) (result *Insta
 		return nil, err
 	}
 	vmCreated = false
-	result = &InstallResult{Status: "ready", VMID: vmid, VMName: req.VMName, ApplicationURL: fmt.Sprintf("https://%s:%d/", req.AppHostname, req.HTTPSPort), ApplicationIP: vmIP.String(), ApplicationUsername: req.AdminUsername, OneTimeApplicationPassword: password, OneTimeLinuxPassword: linuxPassword, LinuxAdminUser: req.LinuxAdminUser, SSHPrivateKeyPath: strings.TrimSuffix(req.SSHPublicKeyPath, ".pub"), InstanceID: instanceID, ProductVersion: appRelease, CompletedAt: time.Now().UTC().Format(time.RFC3339), Notes: []string{"Change the application password immediately after first login.", "Import an enterprise TLS certificate before production use.", "Back up /opt/aruba-manager/secrets separately from the database backup.", "The temporary NoCloud ISO was detached and the VM was protected against accidental deletion."}}
+	result = &InstallResult{Status: "ready", VMID: vmid, VMName: req.VMName, ApplicationURL: fmt.Sprintf("https://%s:%d/", req.AppHostname, req.HTTPSPort), ApplicationIP: vmIP.String(), ApplicationUsername: req.AdminUsername, OneTimeApplicationPassword: password, OneTimeLinuxPassword: linuxPassword, RadiusUsername: radiusTempUsername, OneTimeRadiusPassword: radiusPassword, RadiusServer: fmt.Sprintf("%s  (UDP %d authentication, %d accounting)", vmIP.String(), radiusAuthPort, radiusAcctPort), LinuxAdminUser: req.LinuxAdminUser, SSHPrivateKeyPath: strings.TrimSuffix(req.SSHPublicKeyPath, ".pub"), InstanceID: instanceID, ProductVersion: appRelease, CompletedAt: time.Now().UTC().Format(time.RFC3339), Notes: []string{"A temporary Wi-Fi (RADIUS) test user was created; replace it with real users on the RADIUS page.", "Change the application password immediately after first login.", "Import an enterprise TLS certificate before production use.", "Back up /opt/aruba-manager/secrets separately from the database backup.", "The temporary NoCloud ISO was detached and the VM was protected against accidental deletion."}}
 	return result, nil
 }
 

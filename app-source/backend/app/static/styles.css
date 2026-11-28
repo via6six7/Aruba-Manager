@@ -520,3 +520,17 @@ td small.nc-raw-word { display: block; color: var(--muted); font-family: ui-mono
 #rsecret-value { overflow-wrap: anywhere; user-select: all; }
 #rd-body .panel { margin-bottom: 1rem; }
 #rd-ap { max-width: 20rem; }
+
+/* Access point icons on the floor plan */
+.fp-ap-legend { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; margin: .4rem 0 .2rem; }
+.fp-ap-legend-item { display: flex; align-items: center; gap: .5rem; font-size: .8rem; color: #b3c2d1; }
+.fp-ap-swatch { flex: none; }
+.fp-icons { margin: .2rem 0 .6rem; }
+.fp-icons summary { cursor: pointer; color: #8ea5bd; font-size: .85rem; }
+.fp-ap-model-row { display: flex; align-items: center; gap: .6rem; }
+.fp-ap-model-row select { flex: 1; min-width: 0; }
+#fp-ap-model { max-width: 15rem; }
+.fp-toolbar select { width: auto; min-width: 0; }
+#fp-grid { width: auto; }
+.rd-temp.tone-bad { border-color: #8a3b46; }
+.rd-temp.tone-warn { border-color: #8a6a2c; }

@@ -49,6 +49,38 @@ ZONE_KINDS = ("coverage", "exclude")
 MAX_WALLS, MAX_APS, MAX_ZONES, MAX_ZONE_POINTS = 3000, 200, 100, 64
 
 
+# The picture drawn for an access point on the plan comes from the catalog's own `form_factor` of its model (nothing is guessed per model): a ceiling unit, a wall
+# plate, a remote unit, an outdoor unit, a rugged one, a hazardous-location one, a bridge. The browser draws these as vector icons (static/apicons.js) and a test
+# checks that both sides agree for every model in the catalog.
+ICON_FAMILY = {
+    "indoor": "ceiling",
+    "hospitality": "wallplate",
+    "remote": "remote",
+    "outdoor": "outdoor",
+    "hardened": "rugged",
+    "hardened-indoor": "rugged",
+    "hardened-outdoor": "rugged",
+    "hazardous-location": "hazardous",
+    "outdoor-bridge": "bridge",
+}
+_BAND_KEY = {"2.4": "24", "5": "5", "6": "6"}
+
+
+def icon_family(form_factor: str | None) -> str:
+    return ICON_FAMILY.get(str(form_factor or "").strip().lower(), "generic")
+
+
+def ap_models() -> list[dict[str, Any]]:
+    """Every access point model of the platform catalog (built-in plus any reviewed overlay) with what the plan needs: bands, Wi-Fi generation and the icon to draw."""
+    from app.platforms import get_platform_catalog
+
+    out = []
+    for item in get_platform_catalog().models():
+        out.append({"model": item.model, "series": item.series, "wifi_generation": item.wifi_generation, "form_factor": item.form_factor, "icon": icon_family(item.form_factor),
+                    "bands": [_BAND_KEY[b] for b in item.wlan_bands if b in _BAND_KEY]})
+    return out
+
+
 def rf_model() -> dict[str, Any]:
     return {
         "bands": [{"key": key, "label": BAND_LABELS[key], "freq_mhz": BAND_FREQ_MHZ[key], "default_eirp_dbm": DEFAULT_EIRP_DBM[key]} for key in BANDS],
@@ -57,6 +89,7 @@ def rf_model() -> dict[str, Any]:
         "limits": {"walls": MAX_WALLS, "aps": MAX_APS, "zones": MAX_ZONES, "zone_points": MAX_ZONE_POINTS, "measurements": MAX_MEASUREMENTS},
         "channels": {band: list(values) for band, values in CHANNELS.items()},
         "noise_dbm": dict(NOISE_DBM),
+        "ap_models": ap_models(),
         "client_height_m": CLIENT_HEIGHT_M,
         "notice": (
             "Planning estimate only: free-space loss at 1 m plus a log-distance falloff and a typical loss per wall. "

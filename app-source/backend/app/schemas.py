@@ -842,8 +842,22 @@ class PlacedApIn(BaseModel):
     channel_5: int | None = None
     channel_6: int | None = None
     height_m: float | None = Field(default=None, ge=0.5, le=30, allow_inf_nan=False)
+    # The access point model (from the platform catalog) decides the icon drawn on the plan and which bands a new AP starts with. None = not stated: a generic icon.
+    model: str | None = Field(default=None, max_length=32)
 
     _label = field_validator("label")(_clean_name)
+
+    @field_validator("model")
+    @classmethod
+    def _model(cls, value):
+        if value is None or not str(value).strip():
+            return None
+        from app.platforms import get_platform_catalog
+
+        definition = get_platform_catalog().get(str(value))
+        if definition is None:
+            raise ValueError(f"{str(value)[:32]!r} is not an access point model in the platform catalog: choose one from the list")
+        return definition.model
 
     @model_validator(mode="after")
     def _channels(self):

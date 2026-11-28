@@ -54,3 +54,10 @@ def test_the_wording_says_what_is_not_proven():
     assert "not yet proven on real hardware" in html and "FreeRADIUS" in html
     js = (STATIC / "radius.js").read_text(encoding="utf-8")
     assert "stored only as an encrypted NT hash" in js.replace("Stored only", "stored only")
+
+
+def test_the_page_announces_the_installers_temporary_user_without_any_password():
+    js = (STATIC / "radius.js").read_text(encoding="utf-8")
+    assert "temporaryNotice(rd.data, Date.now())" in js and "u.temporary" in js
+    assert "the password was shown on the installer" in js
+    assert "one_time_radius_password" not in js and "radius_temp_password" not in js        # the page never knows the password
