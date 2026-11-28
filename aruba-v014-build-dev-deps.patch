@@ -1,0 +1,15 @@
+--- a/appliance/build-appliance.sh
++++ b/appliance/build-appliance.sh
+@@ -114,7 +114,11 @@
+ # shellcheck disable=SC1091
+ source "$work/venv/bin/activate"
+ python -m pip install --disable-pip-version-check --upgrade pip >/dev/null
+-python -m pip install --disable-pip-version-check -r "$work/app/backend/requirements.lock" >/dev/null
++# Install runtime and test-only dependencies into the disposable build venv.
++# Production runtime images still use requirements.lock only.
++python -m pip install --disable-pip-version-check \
++  -r "$work/app/backend/requirements.lock" \
++  -r "$work/app/backend/requirements-dev.lock" >/dev/null
+ (
+   cd "$work/app"
+   ./scripts/verify.sh
