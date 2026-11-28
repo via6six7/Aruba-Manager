@@ -1,0 +1,32 @@
+archive	sha256	git_tag
+ArubaManager_v0.1.4_Windows_GUI_Fix_Complete.zip	cd4c91ebcb7dfe63e70acdd53ae2fafb274ca37ad2f3212d1a3052cb32f08d8c	v0.1.4-windows-gui-fix
+ArubaManager_v0.1.4_Builder_Dependency_Hotfix.zip	cd5bd54f4363e774b1de9ba316079c1c306a4d8c3f385e4e977c593674d187c9	patch/v0.1.4-builder-dependencies
+ArubaManager_v0.1.4_Trivy_Pip_Runtime_Hardening_Patch.zip	1f739441aa3892743928612b88fe4eb83b051f7ae1b231e572c5ac3db32885da	patch/v0.1.4-runtime-hardening
+ArubaManager_v0.1.4_Trivy_Pip_Runtime_Hardening_Patch (1).zip	1f739441aa3892743928612b88fe4eb83b051f7ae1b231e572c5ac3db32885da	patch/v0.1.4-runtime-hardening
+aruba-manager-v0.1.4.13-alpha.1-bootstrap-installer-production-candidate-dbfix.zip	0470ce6b2bb4325ef20eac72edb2f324f6691581abee308c79cc2b58d19d44fb	v0.1.4.13-alpha.1
+aruba-manager-v0.1.4.13-alpha.1-bootstrap-installer-production-candidate-dbfix.tar.gz	46be956b8a71dc6ce06e711d693d4907046ece65e87adf53c7e0bd8c7a6be35b	v0.1.4.13-alpha.1
+aruba-manager-v0.1.4.14-alpha.1-bootstrap-installer-production-candidate.zip	7bcad54d66b08c2ab1892fe3bbb7a29888cd0453507c9c07d5aa40bda53b3cdd	v0.1.4.14-alpha.1
+aruba-manager-v0.1.4.14-alpha.1-bootstrap-installer-production-candidate.tar.gz	7c9e041a7aa9adf503583d01a284165ad7243de57080a572aaddce3cc0da2d6f	v0.1.4.14-alpha.1
+ArubaManager-v0.1.4.14-alpha.1-LAB-Installer.zip	bbd194cc0092c9d4556ab856b6034ba0928bb756759f9b73cc521c33c795ab0f	v0.1.4.14-alpha.1-lab
+ArubaManager-v0.1.4.14-alpha.1-Corrected-Installer.zip	40f664446ccd29120ee251cf84742eb6d6baaaaa1f689a9dc2dc7b30d0d67821	v0.1.4.14-alpha.1-corrected
+ArubaManager-v0.1.4.14-alpha.1-Corrected-Installer (1).zip	40f664446ccd29120ee251cf84742eb6d6baaaaa1f689a9dc2dc7b30d0d67821	v0.1.4.14-alpha.1-corrected
+aruba-manager-v0.1.5.1-alpha.2-bootstrap-installer.zip	8e79889fae06d931b4f7af1c7123ba61a909e80766b28b72f0da28a442ed723e	v0.1.5.1-alpha.2
+aruba-manager-v0.1.5.1-alpha.2-bootstrap-installer.tar.gz	329e315ff22e89a303a9223219b386733a75306e7a468bb07e0bff9d94bb49bf	v0.1.5.1-alpha.2
+aruba-manager-v0.1.5.2-alpha.1-bootstrap-installer.zip	d153aa4f850d3be8783737153010a8fd569cd339dbd32b3b9b954f9965f9f715	v0.1.5.2-alpha.1
+aruba-manager-v0.1.5.2-alpha.1-bootstrap-installer.tar.gz	8baf3fe636e0539656cca76721b698cb0d22c66c05a463526526bdc4bde82076	v0.1.5.2-alpha.1
+aruba-manager-v0.1.5.2-alpha.2-bootstrap-installer.zip	a1cec5cf8a036cd4dbcab6663d604dde74e836d9226908601790a9b413667fb9	v0.1.5.2-alpha.2
+aruba-manager-v0.1.5.2-alpha.2-bootstrap-installer.tar.gz	9092f5f3df812f27c673651c10fab0292ca9f296d8576074cfa873c97d2d3585	v0.1.5.2-alpha.2
+aruba-manager-v0.1.5.2-alpha.4-bootstrap-installer.zip	93ce6c4f9de58bf801b057b93b4b97c6f153842681867d86eddeabe010d35658	v0.1.5.2-alpha.4
+aruba-manager-v0.1.5.2-alpha.4-bootstrap-installer.tar.gz	69db83925ddebdb1f43003b3b83d2617dcccd249e71fd5473ee762227c097733	v0.1.5.2-alpha.4
+aruba-manager-v0.1.5.2-alpha.5-bootstrap-installer.zip	c2128ede464b56754c56155056725476273a28b5402d6144609a6f81e5597e47	v0.1.5.2-alpha.5
+aruba-manager-v0.1.5.2-alpha.5-bootstrap-installer.tar.gz	c2e7f135dec3800863643473455b426f2344b547fd05e98f221f1a74e09fcdcb	v0.1.5.2-alpha.5
+aruba-manager-v0.1.5.2-alpha.6-bootstrap-installer.zip	63393dbf4b61703860f3dfd274eb12788b2360713c8460f2d60a25651ed102e6	v0.1.5.2-alpha.6
+aruba-manager-v0.1.5.2-alpha.6-bootstrap-installer.tar.gz	8f55bc3c55f6424754074b228ba048ff5b7297f52aa15b2948e7048bd8e74a67	v0.1.5.2-alpha.6
+aruba-manager-v0.1.5.2-alpha.7-bootstrap-installer.zip	6afcb771511349ad5fb34ca0e0481df0f83e4d126de8063d0723c0a75393d2c6	v0.1.5.2-alpha.7
+aruba-manager-v0.1.5.2-alpha.7-bootstrap-installer.tar.gz	a35b893fa6f162beac2bc7814bd1e0dbced92b432ee781979374a09615348a88	v0.1.5.2-alpha.7
+aruba-manager-v0.1.5.2-alpha.8-bootstrap-installer.zip	d5b2d1047b5237e9203f612f57b4f58d78bc048c81fca7135fa9396c81491366	v0.1.5.2-alpha.8
+aruba-manager-v0.1.5.2-alpha.8-bootstrap-installer.tar.gz	f708ce7296d92a761412daf3274751788a531d1f25d46a6f10fccf8870d325b9	v0.1.5.2-alpha.8
+aruba-manager-v0.1.5.2-alpha.9-bootstrap-installer.zip	45aa9c02b9de8bb3cd1886a3cd6dc7f662fa3d6de34c7f81945fec24af50fcbb	v0.1.5.2-alpha.9
+aruba-manager-v0.1.5.2-alpha.9-bootstrap-installer.tar.gz	0164762a2f79a2ad27fa134b8b5c04219acc48de20a2a18934fd951ec11dfcb4	v0.1.5.2-alpha.9
+aruba-manager-v0.1.5.2-alpha.10-bootstrap-installer.zip	4b4bf02dc3fc5819469c8cf8b74675fff62f11f8fb7d86990ef895ca50babc79	v0.1.5.2-alpha.10
+aruba-manager-v0.1.5.2-alpha.10-bootstrap-installer.tar.gz	c0009e15e26d985197e9c5e24d5f506fda06ac86323d5fefb55d1bb880369700	v0.1.5.2-alpha.10
