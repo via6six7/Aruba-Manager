@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/styles.css">
   <script src="/rfmodel.js" defer></script>
   <script src="/floorplan.js" defer></script>
+  <script src="/clientviz.js" defer></script>
   <script src="/netservices.js" defer></script>
   <script src="/helpsearch.js" defer></script>
   <script src="/help.js" defer></script>
@@ -146,7 +147,9 @@
                 </div>
                 <p id="fp-hint" class="muted fp-hint"></p>
                 <div class="fp-main">
-                  <div class="fp-canvas-wrap"><canvas id="fp-canvas" width="900" height="620" tabindex="0" aria-label="Floor plan editor"></canvas></div>
+                  <div class="fp-canvas-wrap" id="fp-canvas-wrap"><canvas id="fp-canvas" width="900" height="620" tabindex="0" aria-label="Floor plan editor"></canvas>
+                    <div id="fp-noplan" class="fp-noplan hidden"><div><strong>No floor plan on this floor yet</strong><span>Upload a PNG or JPEG of the floor (a scan, a photo or an export). Then set the scale with two points a known distance apart, draw walls, place access points and read the predicted heat map.</span><button id="fp-noplan-upload" type="button" class="primary">Upload floor plan</button><small>or drop an image here (PDF and SVG plans: export them as PNG or JPEG first)</small></div></div>
+                  </div>
                   <aside class="fp-side">
                     <section class="fp-box"><h3>Heat map</h3>
                       <label class="check-row"><input id="fp-heat-on" type="checkbox" checked><span>Show predicted heat map</span></label>
@@ -323,6 +326,18 @@
     </form>
   </dialog>
 
+  <dialog id="ssh-dialog">
+    <div class="dialog-card wide">
+      <div class="dialog-heading"><div><p class="eyebrow">Direct access</p><h2>Connect to the AP with SSH</h2></div><button type="button" class="icon-button" data-close="ssh" aria-label="Close">×</button></div>
+      <p id="ssh-lead" class="muted"></p>
+      <div class="details-grid" id="ssh-tiles"></div>
+      <div class="help-code"><code id="ssh-command"></code><button type="button" id="ssh-copy" class="secondary">Copy command</button></div>
+      <p id="ssh-note" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="ssh">Close</button><button type="button" id="ssh-password" class="secondary">Show password…</button><button type="button" id="ssh-open" class="primary">Open in my SSH client</button></div>
+      <p class="fine-print">Your SSH client asks for the password; Show password displays it after you retype your own (audited). The first time, compare the host key fingerprint above with the one your client shows. A terminal inside this page needs its own service and is planned.</p>
+    </div>
+  </dialog>
+
   <dialog id="reveal-dialog">
     <form id="reveal-form" class="dialog-card">
       <div class="dialog-heading"><div><p class="eyebrow">Vault</p><h2>Show device password</h2></div><button type="button" class="icon-button" data-close="reveal" aria-label="Close">×</button></div>
@@ -386,30 +401,30 @@
       <div class="dialog-heading"><div><p class="eyebrow">Desired state</p><h2 id="wireless-dialog-title">Create wireless profile</h2></div><button type="button" class="icon-button" data-close="wireless" aria-label="Close">×</button></div>
       <input id="wireless-id" type="hidden">
       <div class="form-grid three-column">
-        <label>Profile name<input id="wireless-name" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,63}" placeholder="Corp-WiFi"></label>
-        <label>Broadcast SSID / ESSID<input id="wireless-essid" required maxlength="32" placeholder="Corp-WiFi"></label>
-        <label>Network type<select id="wireless-network-type"><option value="employee">Employee</option><option value="voice">Voice</option><option value="guest">Guest</option></select></label>
-        <label>Security<select id="wireless-security"><option value="wpa2-personal">WPA2-Personal</option><option value="wpa2-enterprise">WPA2-Enterprise</option><option value="open">Open</option></select></label>
-        <label id="wireless-passphrase-row">WPA2 passphrase<input id="wireless-passphrase" type="password" minlength="8" maxlength="63" autocomplete="new-password" placeholder="8–63 approved characters"></label>
-        <label id="wireless-auth-server-row" class="hidden">Authentication server profile<input id="wireless-auth-server" maxlength="64" placeholder="radius-primary"></label>
-        <label>VLAN ID<input id="wireless-vlan" type="number" min="1" max="4094" required value="110"></label>
-        <label>RF band<select id="wireless-band"><option value="all">2.4 + 5 GHz</option><option value="5">5 GHz</option><option value="2.4">2.4 GHz</option></select></label>
-        <label>Broadcast filter<select id="wireless-broadcast-filter"><option value="arp">ARP</option><option value="all">All</option><option value="unicast-arp-only">Unicast ARP only</option><option value="disabled">Disabled</option></select></label>
-        <label>DTIM period<input id="wireless-dtim" type="number" min="1" max="10" value="1" required></label>
-        <label>2.4 GHz minimum rate<select id="wireless-g-rate"><option>1</option><option>2</option><option>5</option><option>6</option><option>9</option><option>11</option><option selected>12</option><option>18</option><option>24</option><option>36</option><option>48</option><option>54</option></select></label>
-        <label>5 GHz minimum rate<select id="wireless-a-rate"><option>6</option><option>9</option><option selected>12</option><option>18</option><option>24</option><option>36</option><option>48</option><option>54</option></select></label>
-        <label>Maximum clients<input id="wireless-max-clients" type="number" min="1" max="100" value="64" required></label>
-        <label id="wireless-mdid-row" class="hidden">Mobility domain ID<input id="wireless-mdid" type="number" min="1" max="65535" placeholder="4096"></label>
+        <label>Profile name<input id="wireless-name" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,63}" placeholder="Corp-WiFi"><small class="hint">The name this manager and the AP use for the profile. Letters, numbers, dot, underscore and hyphen; it cannot be renamed later.</small></label>
+        <label>Broadcast SSID / ESSID<input id="wireless-essid" required maxlength="32" placeholder="Corp-WiFi"><small class="hint">The network name people see and choose on their devices (up to 32 characters).</small></label>
+        <label>Network type<select id="wireless-network-type"><option value="employee">Employee</option><option value="voice">Voice</option><option value="guest">Guest</option></select><small class="hint">How the AP treats the traffic: Employee is normal, Voice gets priority handling, Guest is shown as guest access.</small></label>
+        <label>Security<select id="wireless-security"><option value="wpa2-personal">WPA2-Personal</option><option value="wpa2-enterprise">WPA2-Enterprise</option><option value="open">Open</option></select><small class="hint">WPA2-Personal uses one shared passphrase, WPA2-Enterprise logs each user in through a RADIUS server, Open has no encryption.</small></label>
+        <label id="wireless-passphrase-row">WPA2 passphrase<input id="wireless-passphrase" type="password" minlength="8" maxlength="63" autocomplete="new-password" placeholder="8–63 approved characters"><small class="hint">The shared Wi-Fi password (8 to 63 characters). It is stored encrypted and never shown again.</small></label>
+        <label id="wireless-auth-server-row" class="hidden">Authentication server profile<input id="wireless-auth-server" maxlength="64" placeholder="radius-primary"><small class="hint">The name of a RADIUS server already defined on the AP. A name the AP does not have is refused before anything is sent.</small></label>
+        <label>VLAN ID<input id="wireless-vlan" type="number" min="1" max="4094" required value="110"><small class="hint">The VLAN that clients on this SSID are placed in (1 to 4094).</small></label>
+        <label>RF band<select id="wireless-band"><option value="all">2.4 + 5 GHz</option><option value="5">5 GHz</option><option value="2.4">2.4 GHz</option></select><small class="hint">Which radios broadcast this SSID. 5 GHz is faster; 2.4 GHz reaches further.</small></label>
+        <label>Broadcast filter<select id="wireless-broadcast-filter"><option value="arp">ARP</option><option value="all">All</option><option value="unicast-arp-only">Unicast ARP only</option><option value="disabled">Disabled</option></select><small class="hint">Drops broadcast and multicast frames that waste airtime. ARP answers ARP requests for clients; All drops the most; Disabled drops nothing.</small></label>
+        <label>DTIM period<input id="wireless-dtim" type="number" min="1" max="10" value="1" required><small class="hint">How often beacons announce buffered traffic. Higher saves phone battery but delays multicast; 1 suits most networks.</small></label>
+        <label>2.4 GHz minimum rate<select id="wireless-g-rate"><option>1</option><option>2</option><option>5</option><option>6</option><option>9</option><option>11</option><option selected>12</option><option>18</option><option>24</option><option>36</option><option>48</option><option>54</option></select><small class="hint">Slowest speed (Mbps) the AP accepts on 2.4 GHz. Raising it removes slow, distant clients and frees airtime.</small></label>
+        <label>5 GHz minimum rate<select id="wireless-a-rate"><option>6</option><option>9</option><option selected>12</option><option>18</option><option>24</option><option>36</option><option>48</option><option>54</option></select><small class="hint">Slowest speed (Mbps) the AP accepts on 5 GHz. Same idea as the 2.4 GHz setting.</small></label>
+        <label>Maximum clients<input id="wireless-max-clients" type="number" min="1" max="100" value="64" required><small class="hint">The most clients that may join this SSID on one AP (1 to 100).</small></label>
+        <label id="wireless-mdid-row" class="hidden">Mobility domain ID<input id="wireless-mdid" type="number" min="1" max="65535" placeholder="4096"><small class="hint">Identifies the group of APs that can fast-roam together (1 to 65535). Needed for 802.11r.</small></label>
       </div>
       <fieldset class="option-grid">
         <legend>Wireless behavior</legend>
-        <label class="check-row"><input id="wireless-enabled" type="checkbox" checked><span>Profile enabled</span></label>
-        <label class="check-row"><input id="wireless-hidden" type="checkbox"><span>Hide SSID</span></label>
-        <label class="check-row"><input id="wireless-dot11k" type="checkbox" checked><span>802.11k neighbor reports</span></label>
-        <label class="check-row"><input id="wireless-dot11v" type="checkbox" checked><span>802.11v transition management</span></label>
-        <label class="check-row"><input id="wireless-dot11r" type="checkbox"><span>802.11r fast transition</span></label>
-        <label class="check-row"><input id="wireless-client-isolation" type="checkbox"><span>Deny inter-user bridging</span></label>
-        <label class="check-row"><input id="wireless-local-routing" type="checkbox"><span>Deny local routing</span></label>
+        <label class="check-row"><input id="wireless-enabled" type="checkbox" checked><span><strong>Profile enabled</strong><small>Broadcast this SSID. Turn it off to keep the profile on the AP without anyone seeing the network.</small></span></label>
+        <label class="check-row"><input id="wireless-hidden" type="checkbox"><span><strong>Hide SSID</strong><small>Leaves the network name out of beacons, so devices must type it to join. It is not a security control.</small></span></label>
+        <label class="check-row"><input id="wireless-dot11k" type="checkbox" checked><span><strong>802.11k neighbor reports</strong><small>Lets the AP tell a client which nearby APs to roam to, so devices find the next AP faster.</small></span></label>
+        <label class="check-row"><input id="wireless-dot11v" type="checkbox" checked><span><strong>802.11v transition management</strong><small>Lets the AP suggest that a client move to a better AP. Not available on AOS 10 local mode: it is not sent there.</small></span></label>
+        <label class="check-row"><input id="wireless-dot11r" type="checkbox"><span><strong>802.11r fast transition</strong><small>Speeds up roaming for devices that support it by sharing keys between APs. Needs a mobility domain ID; a few old clients cannot join when it is on.</small></span></label>
+        <label class="check-row"><input id="wireless-client-isolation" type="checkbox"><span><strong>Deny inter-user bridging</strong><small>Stops clients on this SSID from talking to each other (client isolation); they can still reach the network.</small></span></label>
+        <label class="check-row"><input id="wireless-local-routing" type="checkbox"><span><strong>Deny local routing</strong><small>Stops the AP from routing between clients on this SSID and other local networks; that traffic must go through your gateway.</small></span></label>
       </fieldset>
       <div class="callout"><strong>Bounded configuration</strong><span>Only validated SSID fields are accepted. The UI and API do not expose arbitrary CLI execution.</span></div>
       <p id="wireless-error" class="form-error" role="alert"></p>
@@ -520,6 +535,29 @@
       <pre id="bundle-output" class="diag-output hidden"></pre>
       <div class="dialog-actions"><button id="bundle-download-raw" type="button" class="danger-button">Download raw…</button><button id="bundle-download-masked" type="button" class="primary">Download masked</button><button type="button" class="secondary" data-close="bundle">Close</button></div>
     </div>
+  </dialog>
+
+  <dialog id="site-wizard-dialog">
+    <form id="site-wizard-form" class="dialog-card wide">
+      <div class="dialog-heading"><div><p class="eyebrow">Sites</p><h2>Add a site</h2></div><button type="button" class="icon-button" data-close="site-wizard" aria-label="Close">×</button></div>
+      <p class="muted">One step: name the site, its first building and floor, and upload the floor plan. You set the scale next, then draw walls and place access points to see the predicted heat map. More buildings and floors can be added later.</p>
+      <div class="form-grid">
+        <label>Site name<input id="sw-site" required maxlength="128" autocomplete="off" placeholder="Head office"><small class="hint">An office or a campus. It holds buildings, and buildings hold floors.</small></label>
+        <label>Address <span class="optional">optional</span><input id="sw-address" maxlength="256" autocomplete="off"></label>
+        <label>First building<input id="sw-building" required maxlength="128" autocomplete="off" value="Main building"></label>
+        <label>First floor<input id="sw-floor" required maxlength="128" autocomplete="off" value="Floor 1"></label>
+        <label>Level<input id="sw-level" type="number" min="-20" max="200" value="0"><small class="hint">0 is the ground floor, -1 a basement.</small></label>
+      </div>
+      <div id="sw-drop" class="fp-drop" tabindex="0" role="button" aria-label="Choose or drop a floor plan image">
+        <strong>Floor plan</strong>
+        <span id="sw-drop-text">Drop a PNG or JPEG here, or click to choose one (up to 10 MiB). You can also add it later.</span>
+        <canvas id="sw-thumb" width="180" height="120" class="hidden" aria-hidden="true"></canvas>
+        <input id="sw-file" type="file" accept="image/png,image/jpeg" class="hidden">
+      </div>
+      <p class="fine-print">PDF or SVG plans: export them as PNG or JPEG first.</p>
+      <p id="sw-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="site-wizard">Cancel</button><button type="submit" class="primary" id="sw-submit">Create site</button></div>
+    </form>
   </dialog>
 
   <dialog id="name-dialog">

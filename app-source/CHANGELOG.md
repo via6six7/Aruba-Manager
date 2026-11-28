@@ -1,8 +1,22 @@
 # Changelog
 
-## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.5, 2026-11-22)
+## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.6, 2026-11-23)
 
 The application release number stays 0.1.4.5 because the packaged installer binaries pin it; the package version changes. Migrations `0004_backups`, `0005_diagnostics`, `0006_sites`, `0007_observations` and `0008_factory_setup` add the schema.
+
+### Changed since v0.1.5.2-alpha.5 (the first items of the user's wish list: easier pages)
+
+- **Add a site is one step.** The Add site window takes the site, its first building and floor, and the floor plan image (drop it in or click to choose; PNG or
+  JPEG up to 10 MiB, checked in the browser with the same rules as the server), then opens the floor with the Set scale tool ready. A floor with no plan shows a
+  large Upload floor plan prompt, and an image can be dropped onto the canvas. If a later step fails the window says exactly what was created.
+- **Guests & Clients is visual by default.** Charts of clients by SSID, per access point, by device type, by signal rating and by channel, a card per client with a
+  signal meter, and a search; the table is the List tab (the choice is remembered). Signal is rated only where the AP printed a rating word or a dBm value;
+  otherwise it is counted as not rated, because the units of that column have not been confirmed. If the overview cannot be drawn the table is shown.
+- **Every Wireless behavior option has a one-line explanation**, and so does every other field of the wireless profile window (802.11v says it is not sent on AOS 10).
+- **SSH on the Access Points actions.** A window with the address, port, user name and trusted host key, a ready command, Open in my SSH client, Copy, and Show
+  password (which asks you to retype your own, audited). A user name or address with unusual characters gets no command or link, because a client could read it as an
+  option. A terminal inside the page needs a separate service that can reach the APs (the web server cannot), and is not built yet.
+- Help: Sites, Guests & Clients and a new SSH guide say so.
 
 ### Changed since v0.1.5.2-alpha.4 (found by running the packaged VM against three real AP-325s)
 

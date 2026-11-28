@@ -438,6 +438,7 @@ async function loadAps() {
     if (canWrite()) {
       if (['awaiting_trust', 'identity_mismatch'].includes(ap.status)) actions.append(actionButton('Review trust', 'trust', ap.id, 'danger-safe'));
       if (ap.status === 'online') actions.append(actionButton('Backup', 'backup', ap.id));
+      if (ap.capabilities?.ssh_reachable) actions.append(actionButton('SSH', 'ssh', ap.id));
       actions.append(actionButton('Reprobe', 'reprobe', ap.id));
       actions.append(actionButton('Delete', 'delete-ap', ap.id, 'danger-button'));
     }
@@ -2032,6 +2033,7 @@ async function handleTableAction(event) {
   try {
     const ap = findAp(id);
     if (action === 'details' && ap) openDetails(ap);
+    if (action === 'ssh' && ap) await openSshDialog(ap);
     if (action === 'trust' && ap) openTrustDialog(ap);
     if (action === 'backup') {
       await api(`/api/v1/aps/${id}/backup`, { method: 'POST' });
@@ -2127,6 +2129,46 @@ async function handlePasswordChange(event) {
   } catch (error) {
     $('#password-error').textContent = error.message;
   }
+}
+
+/* SSH to an AP: the exact command, a link for the user's own SSH client, the host key to compare, and Show password.
+ * Values that end up in a command line or an ssh:// link are checked first: a user name or host that starts with "-" or holds
+ * unusual characters could be read as an option by the client, so no link or command is offered for those. */
+const SSH_USER = /^[A-Za-z0-9_.][A-Za-z0-9_.@-]{0,63}$/;
+const SSH_HOST = /^(?:\d{1,3}(?:\.\d{1,3}){3}|[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|[0-9A-Fa-f:]{2,39})$/;
+
+function sshTarget(address, port, username) {
+  const portNumber = Number(port);
+  const valid = SSH_USER.test(username || '') && SSH_HOST.test(address || '') && Number.isInteger(portNumber) && portNumber >= 1 && portNumber <= 65535;
+  if (!valid) return null;
+  const host = address.includes(':') ? `[${address}]` : address;
+  return {
+    command: `ssh${portNumber === 22 ? '' : ` -p ${portNumber}`} ${username}@${address}`,
+    link: `ssh://${encodeURIComponent(username)}@${host}${portNumber === 22 ? '' : `:${portNumber}`}`,
+  };
+}
+
+async function openSshDialog(ap) {
+  if (!state.credentials.length) state.credentials = await api('/api/v1/credentials');
+  const profile = state.credentials.find((item) => item.id === ap.credential_profile_id);
+  const port = profile ? profile.ssh_port : 22;
+  const target = profile ? sshTarget(ap.address, port, profile.username) : null;
+  $('#ssh-lead').textContent = `${ap.name || ap.address}. The login is the one in the credential profile "${profile ? profile.name : 'unknown'}".`;
+  const tiles = $('#ssh-tiles');
+  tiles.replaceChildren(
+    detailTile('Address', ap.address),
+    detailTile('Port', String(port)),
+    detailTile('User name', profile ? profile.username : '—'),
+    detailTile('Host key (SHA-256)', ap.ssh_host_key_fingerprint ? `${ap.ssh_host_key_fingerprint}${ap.ssh_trusted_at ? ' (trusted)' : ' (not trusted yet)'}` : 'not read yet'),
+  );
+  $('#ssh-command').textContent = target ? target.command : '';
+  $('#ssh-note').textContent = target ? '' : 'The user name or address has unusual characters, so no command or link is offered. Type the connection yourself.';
+  $('#ssh-copy').disabled = !target;
+  $('#ssh-open').disabled = !target;
+  $('#ssh-open').dataset.link = target ? target.link : '';
+  $('#ssh-password').dataset.profile = profile ? profile.id : '';
+  $('#ssh-password').disabled = !profile;
+  $('#ssh-dialog').showModal();
 }
 
 let revealTimer = null;
@@ -2233,6 +2275,12 @@ function wireEvents() {
   $('#platform-filter').addEventListener('input', renderPlatformCatalog);
   $('#add-ap-form').addEventListener('submit', handleAddAp);
   $('#credential-form').addEventListener('submit', handleCredential);
+  $('#ssh-copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('#ssh-command').textContent); showToast('Command copied.'); }
+    catch (_) { const range = document.createRange(); range.selectNodeContents($('#ssh-command')); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range); showToast('Selected: press Ctrl+C to copy.'); }
+  });
+  $('#ssh-open').addEventListener('click', () => { const link = $('#ssh-open').dataset.link; if (link) window.location.assign(link); });
+  $('#ssh-password').addEventListener('click', () => { const id = $('#ssh-password').dataset.profile; if (id) { closeDialog('ssh'); openRevealDialog(id); } });
   $('#reveal-form').addEventListener('submit', handleReveal);
   $('#reveal-dialog').addEventListener('close', clearReveal);
   $('#reveal-copy').addEventListener('click', copyRevealed);

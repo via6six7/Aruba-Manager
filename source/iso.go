@@ -250,7 +250,7 @@ func createRockRidgeISO(path, volume string, entries []isoEntry) error {
 	copy(pvd[156:190], pvdRoot)
 	padCopy(190, 128, "ARUBA MANAGER BOOTSTRAP")
 	padCopy(318, 128, "ARUBA MANAGER")
-	padCopy(446, 128, "ARUBA MANAGER V0.1.5.2-alpha.5")
+	padCopy(446, 128, "ARUBA MANAGER V0.1.5.2-alpha.6")
 	stamp := volumeDate(now)
 	copy(pvd[813:830], stamp)
 	copy(pvd[830:847], stamp)

@@ -257,6 +257,7 @@ function fpUpdateChrome() {
   $('#fp-upload').textContent = hasPlan ? 'Replace plan…' : 'Upload plan…';
   $('#fp-remove-plan').classList.toggle('hidden', !editable || !hasPlan);
   $('#fp-toolbar').classList.toggle('hidden', !hasPlan);
+  $('#fp-noplan').classList.toggle('hidden', hasPlan || !editable || !fp.floor);
   $('#fp-save').disabled = !editable || !dirty;
   $('#fp-revert').disabled = !dirty;
   $('#fp-undo').disabled = !fp.undo.length;
@@ -903,13 +904,110 @@ async function fpUploadPlan(file, confirmReset = false) {
   throw new Error(detail);
 }
 
+const FP_PLAN_TYPES = ['image/png', 'image/jpeg'];
+const FP_PLAN_MAX = 10 * 1024 * 1024;
+
+/* The reason a file cannot be a plan, or null. Shared by the editor, the drop zone and the Add site wizard. */
+function fpPlanProblem(file) {
+  if (!file) return 'No file was chosen.';
+  if (!FP_PLAN_TYPES.includes(file.type)) return 'Plans must be PNG or JPEG. Convert PDF or SVG plans to an image first.';
+  if (file.size > FP_PLAN_MAX) return 'That image is larger than 10 MiB. Export it at a lower resolution.';
+  return null;
+}
+
+async function fpAcceptFile(file) {
+  const problem = fpPlanProblem(file);
+  if (problem) { showToast(problem, true); return; }
+  try { await fpUploadPlan(file); } catch (error) { showToast(error.message, true); }
+}
+
 async function fpHandleFile(event) {
   const file = event.target.files[0];
   event.target.value = '';
-  if (!file) return;
-  if (!['image/png', 'image/jpeg'].includes(file.type)) { showToast('Plans must be PNG or JPEG. Convert PDF or SVG plans to an image first.', true); return; }
-  if (file.size > 10 * 1024 * 1024) { showToast('That image is larger than 10 MiB. Export it at a lower resolution.', true); return; }
-  try { await fpUploadPlan(file); } catch (error) { showToast(error.message, true); }
+  if (file) await fpAcceptFile(file);
+}
+
+/* ------------------------------------------------------------------ Add site wizard: site + building + floor + plan in one step */
+
+function openSiteWizard() {
+  fp.wizardFile = null;
+  ['#sw-site', '#sw-address'].forEach((s) => { $(s).value = ''; });
+  $('#sw-building').value = 'Main building';
+  $('#sw-floor').value = 'Floor 1';
+  $('#sw-level').value = '0';
+  $('#sw-file').value = '';
+  $('#sw-thumb').classList.add('hidden');
+  $('#sw-drop-text').textContent = 'Drop a PNG or JPEG here, or click to choose one (up to 10 MiB). You can also add it later.';
+  $('#sw-drop').classList.remove('has-file');
+  $('#sw-error').textContent = '';
+  $('#sw-submit').disabled = false;
+  $('#site-wizard-dialog').showModal();
+  $('#sw-site').focus();
+}
+
+async function swSetFile(file) {
+  const problem = fpPlanProblem(file);
+  $('#sw-error').textContent = problem || '';
+  if (problem) return;
+  fp.wizardFile = file;
+  $('#sw-drop').classList.add('has-file');
+  $('#sw-drop-text').textContent = `${file.name} · ${(file.size / 1024).toFixed(0)} KiB. Click to choose a different image.`;
+  try {
+    const bitmap = await createImageBitmap(file);          // no blob: URL needed, so the strict image policy stays as it is
+    const canvas = $('#sw-thumb');
+    const ctx = canvas.getContext('2d');
+    const scale = Math.min(canvas.width / bitmap.width, canvas.height / bitmap.height);
+    ctx.fillStyle = '#06111e';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, (canvas.width - bitmap.width * scale) / 2, (canvas.height - bitmap.height * scale) / 2, bitmap.width * scale, bitmap.height * scale);
+    canvas.classList.remove('hidden');
+    $('#sw-drop-text').textContent += ` ${bitmap.width} × ${bitmap.height} px.`;
+    if (bitmap.close) bitmap.close();
+  } catch (_) {
+    $('#sw-thumb').classList.add('hidden');                // a preview that cannot be drawn does not stop the upload: the server checks the image
+  }
+}
+
+async function submitSiteWizard(event) {
+  event.preventDefault();
+  const errorBox = $('#sw-error');
+  errorBox.textContent = '';
+  $('#sw-submit').disabled = true;
+  let stage = 'the site';
+  let floor = null;
+  try {
+    const site = await api('/api/v1/sites', { method: 'POST', body: JSON.stringify({ name: $('#sw-site').value.trim(), address: $('#sw-address').value.trim() || null, notes: null }) });
+    stage = 'the building';
+    const withBuilding = await api(`/api/v1/sites/${site.id}/buildings`, { method: 'POST', body: JSON.stringify({ name: $('#sw-building').value.trim(), notes: null }) });
+    const building = (withBuilding.buildings || []).find((b) => b.name === $('#sw-building').value.trim()) || (withBuilding.buildings || [])[0];
+    if (!building) throw new Error('the building was not returned');
+    stage = 'the floor';
+    floor = await api(`/api/v1/buildings/${building.id}/floors`, { method: 'POST', body: JSON.stringify({ name: $('#sw-floor').value.trim(), level: Number($('#sw-level').value || 0), notes: null }) });
+    if (fp.wizardFile) {
+      stage = 'the floor plan';
+      const response = await fetch(`/api/v1/floors/${floor.id}/plan`, { method: 'PUT', body: fp.wizardFile, credentials: 'same-origin', headers: { 'Content-Type': fp.wizardFile.type, 'X-CSRF-Token': state.csrf } });
+      if (!response.ok) {
+        let detail = `HTTP ${response.status}`;
+        try { detail = formatApiDetail((await response.json()).detail || detail); } catch (_) { /* keep the status */ }
+        throw new Error(detail);
+      }
+    }
+    $('#site-wizard-dialog').close();
+    await loadSites();
+    await openFloor(floor.id, true);
+    if (fp.wizardFile) {
+      fpSetTool('scale');
+      showToast('Site created. Now set the scale: click two points on the plan a known distance apart.');
+    } else {
+      showToast('Site created. Upload the floor plan to continue.');
+    }
+  } catch (error) {
+    errorBox.textContent = stage === 'the site'
+      ? error.message
+      : `The site was created, but ${stage} failed: ${error.message}. Close this window and continue from the Sites list.`;
+    $('#sw-submit').disabled = stage === 'the site' ? false : true;
+    if (stage !== 'the site') { try { await loadSites(); } catch (_) { /* the list refreshes on the next visit */ } }
+  }
 }
 
 async function fpRemovePlan() {
@@ -945,7 +1043,18 @@ async function fpSubmitScale(event) {
 /* ------------------------------------------------------------------ wiring (called from app.js wireEvents) */
 
 function wireSites() {
-  $('#add-site-button').addEventListener('click', () => openNameDialog('site-add'));
+  $('#add-site-button').addEventListener('click', openSiteWizard);
+  $('#site-wizard-form').addEventListener('submit', submitSiteWizard);
+  $('#sw-drop').addEventListener('click', () => $('#sw-file').click());
+  $('#sw-drop').addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); $('#sw-file').click(); } });
+  $('#sw-file').addEventListener('change', (event) => { const f = event.target.files[0]; if (f) swSetFile(f); });
+  ['dragenter', 'dragover'].forEach((type) => $('#sw-drop').addEventListener(type, (event) => { event.preventDefault(); $('#sw-drop').classList.add('dragging'); }));
+  ['dragleave', 'drop'].forEach((type) => $('#sw-drop').addEventListener(type, (event) => { event.preventDefault(); $('#sw-drop').classList.remove('dragging'); }));
+  $('#sw-drop').addEventListener('drop', (event) => { const f = event.dataTransfer && event.dataTransfer.files[0]; if (f) swSetFile(f); });
+  $('#fp-noplan-upload').addEventListener('click', () => $('#fp-file').click());
+  const dropTarget = $('#fp-canvas-wrap');
+  dropTarget.addEventListener('dragover', (event) => { if (fpEditable() && fp.floor) event.preventDefault(); });
+  dropTarget.addEventListener('drop', (event) => { if (!fpEditable() || !fp.floor) return; event.preventDefault(); const f = event.dataTransfer && event.dataTransfer.files[0]; if (f) fpAcceptFile(f); });
   $('#site-tree').addEventListener('click', handleSiteAction);
   $('#name-form').addEventListener('submit', submitNameDialog);
   $('#scale-form').addEventListener('submit', fpSubmitScale);

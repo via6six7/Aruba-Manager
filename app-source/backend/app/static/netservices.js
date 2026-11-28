@@ -9,7 +9,11 @@
  * deliberately careful: "recognised" and "not read yet", never "not configured". Client signal and speed are shown exactly
  * as the AP printed them because their units have not been confirmed.
  */
-const nc = { apId: null, data: null, error: null, obs: null, obsError: null, loadedFor: null, fetchedAt: 0, renderedKey: '', sort: { key: null, dir: 1 }, filter: '' };
+const nc = { apId: null, data: null, error: null, obs: null, obsError: null, loadedFor: null, fetchedAt: 0, renderedKey: '', sort: { key: null, dir: 1 }, filter: '', view: ncStoredView() };
+
+function ncStoredView() {
+  try { return window.localStorage.getItem('nc.guests.view') === 'list' ? 'list' : 'overview'; } catch (_) { return 'overview'; }
+}
 
 const NC_PAGES = {
   security: { key: 'sec', render: ncRenderSecurity },
@@ -434,6 +438,46 @@ function ncRenderClientTable(panel, clients) {
   }
   if (clients.truncated_rows) ncEmpty(panel, 'More clients were listed than this page keeps; the first rows are shown.');
 
+  // Overview (charts and cards) is the default; the table is one click away and the choice is remembered.
+  const switcher = document.createElement('div');
+  switcher.className = 'cv-switch';
+  switcher.setAttribute('role', 'tablist');
+  const holder = document.createElement('div');
+  const buttons = {};
+  [['overview', 'Overview'], ['list', 'List']].forEach(([key, label]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.view = key;
+    b.setAttribute('role', 'tab');
+    b.textContent = label;
+    b.addEventListener('click', () => {
+      nc.view = key;
+      try { window.localStorage.setItem('nc.guests.view', key); } catch (_) { /* a blocked store only loses the preference */ }
+      drawView();
+    });
+    buttons[key] = b;
+    switcher.append(b);
+  });
+  panel.append(switcher, holder);
+  function drawView() {
+    Object.entries(buttons).forEach(([key, b]) => { b.classList.toggle('active', key === nc.view); b.setAttribute('aria-selected', key === nc.view ? 'true' : 'false'); });
+    holder.replaceChildren();
+    if (nc.view === 'list') ncRenderClientList(holder, clients, rows, columns);
+    else {
+      try {
+        ClientViz.render(holder, rows, { filter: nc.filter, onFilter: (v) => { nc.filter = v; } });
+      } catch (error) {
+        // A drawing problem must never hide the clients: say so and show the table instead.
+        holder.replaceChildren();
+        ncEmpty(holder, `The overview could not be drawn (${error && error.message ? error.message : 'unknown error'}); the list is shown instead.`);
+        ncRenderClientList(holder, clients, rows, columns);
+      }
+    }
+  }
+  drawView();
+}
+
+function ncRenderClientList(panel, clients, rows, columns) {
   const bar = document.createElement('div');
   bar.className = 'nc-clientbar';
   const input = document.createElement('input');

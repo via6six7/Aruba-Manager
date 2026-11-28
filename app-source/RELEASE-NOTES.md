@@ -1,6 +1,6 @@
-# Aruba Standalone Manager - package v0.1.5.2-alpha.5 (application release 0.1.4.5)
+# Aruba Standalone Manager - package v0.1.5.2-alpha.6 (application release 0.1.4.5)
 
-Package date: 2026-11-22. Supersedes v0.1.5.2-alpha.1 to -alpha.4. Do not install alpha.1 (its client table showed two bogus clients on an AP with none) or alpha.2 (it could not connect over SSH to any AP on port 22: the approved host key never matched). alpha.3 has that fix but not the factory-setup and AOS 10 write support below. Built on v0.1.5.1-alpha.2 (the web GUI freeze fix), which this package keeps.
+Package date: 2026-11-22. Supersedes v0.1.5.2-alpha.1 to -alpha.5. Do not install alpha.1 (its client table showed two bogus clients on an AP with none) or alpha.2 (it could not connect over SSH to any AP on port 22: the approved host key never matched). alpha.3 has that fix but not the factory-setup and AOS 10 write support below. Built on v0.1.5.1-alpha.2 (the web GUI freeze fix), which this package keeps.
 
 ## What is new
 
@@ -16,6 +16,7 @@ Package date: 2026-11-22. Supersedes v0.1.5.2-alpha.1 to -alpha.4. Do not instal
 - **Security, Network Services and Guests & Clients.** Read-only views of authentication, access rules, SNMP, syslog and
   proxy from the latest backup, plus live panels and a client table read from the AP (`show summary`, `show clients`).
 - **Help & CLI guide.** A searchable guide whose every entry is labelled by how well it is verified.
+- Since alpha.5: Add site takes the floor plan in the same window; Guests & Clients opens on charts and client cards (the table is one click away); every wireless option explains itself; an SSH action on each AP.
 - Since alpha.4: a WPA2-Enterprise profile that names an authentication server the AP does not define is refused in the preview and again before writing (alpha.4 deployed it and reported success); administrators can show a stored device password on the Credentials page (audited).
 - Since alpha.3: factory-default APs can be set up from the trust dialog; an AP-325 on AOS 10.4.1.10 or 10.4.1.9 that is not set up in Central can be changed from here.
 - Since alpha.2: SSH to port 22 can now be trusted (alpha.2 could not discover an AP over SSH); factory-default APs can be set up from the

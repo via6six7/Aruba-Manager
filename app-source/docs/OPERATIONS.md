@@ -346,6 +346,17 @@ Rotate a device password you have shown if the screen could have been seen.
 check that the AP's configuration defines it (`wlan auth-server <name>`; the built-in `InternalServer` is always allowed). If the preview says
 `auth_server_missing`, define the server on the AP (or pick another) and take a new backup, because the preview reads the latest backup.
 
+## Pages that changed in alpha.6
+
+**Add site.** One window creates the site, its first building and floor, and uploads the floor plan; it then opens the floor with the Set scale tool ready (two clicks a known
+distance apart, then the metres). If a plan is not ready, leave it empty: an empty floor shows an Upload floor plan prompt and accepts a dropped image. PDF and SVG plans must be
+exported to PNG or JPEG first. If one of the steps fails, the message names what was already created; continue from the Sites list.
+
+**Guests & Clients.** The Overview tab is the default; List is the full table. The charts count what the AP printed; Signal is coloured only from a rating word or a dBm value.
+
+**SSH.** The SSH action on Access Points shows the exact command, an Open in my SSH client link (which needs an SSH handler registered on your PC, such as PuTTY or Windows Terminal), the
+host key to compare, and Show password. There is no terminal inside the page yet.
+
 ## Off-host copies
 
 The appliance's backups live in its own database. If the VM is lost they are lost with it, so

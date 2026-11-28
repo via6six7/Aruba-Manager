@@ -166,7 +166,7 @@
 - [ ] The first full deployment reaches `/readyz` and presents the generated application credentials.
 - [ ] Record total elapsed time, VM CPU/RAM, Proxmox storage type, and WAN throughput for Beta sizing.
 
-## v0.1.5.2-alpha.5 feature acceptance (manual, on a real VM with a real AP)
+## v0.1.5.2-alpha.6 feature acceptance (manual, on a real VM with a real AP)
 
 Run these after the install reaches `/readyz` and the GUI loads. Everything below was tested against fixtures, imitation CLI
 servers and a real PostgreSQL stack, but not against a real access point except where a real capture was used.
@@ -182,6 +182,9 @@ servers and a real PostgreSQL stack, but not against a real access point except 
 - [ ] Help & CLI guide: search `tech support`, `clients`, `fingerprint`; open an entry and use Copy command.
 - [ ] Factory-default AP: reset an AP, create a credential profile (admin / serial number, SSH), add it, tick "This access point is at factory defaults" when you approve the SSH key, and confirm the AP comes online with a "<name> device login" profile and a Diagnostics snapshot works.
 - [ ] AOS 10 write: on an AP-325 that is not set up in Central, deploy a test SSID with a canary, confirm it appears on the AP, edit it, roll back, remove it; confirm the preview warns that 802.11v is not applied.
+- [ ] Add site: press Add site, fill the names, drop a PNG floor plan, create, and confirm the floor opens with Set scale active; then add a site without a plan and confirm the floor shows the Upload floor plan prompt.
+- [ ] Guests & Clients: connect a device, refresh, and confirm the overview shows it (SSID, AP, signal rating or "not rated") and the List tab shows the table.
+- [ ] Access Points: press SSH on an AP and confirm the command, the host key and Show password work; paste the command into your SSH client.
 - [ ] WPA2-Enterprise: define an authentication server on an AP, deploy an enterprise profile that names it (it should deploy and verify), then try one that names a server the AP does not have (the preview must refuse it with `auth_server_missing`).
 - [ ] Credentials: press Show password on a "device login" profile, confirm a wrong password is refused, and confirm the audit log shows the attempts without any password.
 - [ ] AP-315: repeat the two items above and record the firmware, the exact message of anything the AP refused, and whether `dot11v` is accepted. Writes stay blocked on it until that has been done.
