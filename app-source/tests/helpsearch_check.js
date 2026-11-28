@@ -90,7 +90,7 @@ test('an empty or punctuation-only query browses everything: guides first, the c
   assert.strictEqual(kinds[0], 'guide');
   const firstCommand = kinds.indexOf('command');
   assert.ok(kinds.slice(firstCommand).every((k) => k === 'command'), 'every command comes after every non-command');
-  assert.ok(firstCommand <= 60, 'the non-command entries fit in the first screenful of results');
+  assert.ok(firstCommand <= 80, 'the non-command entries fit in the first screenful of results');
 });
 
 test('misspellings get a suggestion, and a good query does not', () => {

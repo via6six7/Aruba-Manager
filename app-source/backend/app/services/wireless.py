@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.crypto import CryptoBox
 from app.models import WirelessProfile, new_id
 from app.schemas import WirelessProfileCreate, WirelessProfileUpdate
-from app.wlan import canonical_state, state_hash
+from app.wlan import PERSONAL_MODES, canonical_state, state_hash
 
 
 class DuplicateWirelessProfile(RuntimeError):
@@ -40,6 +40,11 @@ def profile_to_state(profile: WirelessProfile) -> dict:
             "mdid": profile.mdid,
             "deny_inter_user_bridging": profile.deny_inter_user_bridging,
             "deny_local_routing": profile.deny_local_routing,
+            "mac_authentication": profile.mac_authentication,
+            "advertise_ap_name": profile.advertise_ap_name,
+            "dynamic_multicast_optimization": profile.dynamic_multicast_optimization,
+            "deny_intra_vlan": profile.deny_intra_vlan,
+            "inactivity_timeout": profile.inactivity_timeout,
         }
     )
 
@@ -106,6 +111,7 @@ def update_wireless_profile(
     clear_passphrase = bool(updates.pop("clear_passphrase", False))
     clear_auth_server = bool(updates.pop("clear_auth_server", False))
     clear_mdid = bool(updates.pop("clear_mdid", False))
+    clear_inactivity = bool(updates.pop("clear_inactivity_timeout", False))
 
     if clear_passphrase:
         current["passphrase"] = None
@@ -113,10 +119,16 @@ def update_wireless_profile(
         current["auth_server"] = None
     if clear_mdid:
         current["mdid"] = None
+    if clear_inactivity:
+        current["inactivity_timeout"] = None
+    # canonical_state keeps an option only while it is on: bring the others back to explicit values before merging.
+    for option in ("mac_authentication", "advertise_ap_name", "dynamic_multicast_optimization", "deny_intra_vlan"):
+        current.setdefault(option, False)
+    current.setdefault("inactivity_timeout", None)
     current.update(updates)
 
     # Security-mode transitions discard secrets which are no longer valid.
-    if current.get("security_mode") != "wpa2-personal":
+    if current.get("security_mode") not in PERSONAL_MODES:
         current["passphrase"] = None
     if current.get("security_mode") != "wpa2-enterprise":
         current["auth_server"] = None

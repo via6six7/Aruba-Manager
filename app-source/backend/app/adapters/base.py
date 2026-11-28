@@ -32,6 +32,14 @@ class FactoryDefaultAP(DeviceProtocolError):
     code = "factory_default_ap"
 
 
+class SettingsFailed(AdapterError):
+    """A settings change did not end in the state that was asked for. The job's result says, per access point, what happened.
+    Never retried: a retry could apply a change a second time."""
+
+    code = "settings_failed"
+    retryable = False
+
+
 class UnsupportedDevice(AdapterError):
     code = "unsupported_device"
 

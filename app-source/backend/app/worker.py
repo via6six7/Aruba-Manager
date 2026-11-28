@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.adapters.aruba_instant import ArubaInstantRestAdapter, ArubaInstantSSHAdapter
-from app.adapters.base import AdapterError, CollectSpec, DeviceIdentityMismatch, DeviceProtocolError
+from app.adapters.base import AdapterError, CollectSpec, DeviceIdentityMismatch, DeviceProtocolError, SettingsFailed
 from app.adapters.parsers import get_ssid_profile, parse_wlans
 from app.adapters.rest import probe_rest_identity
 from app.adapters.ssh import factory_first_login, probe_ssh_identity, run_ssh_commands
@@ -17,6 +17,7 @@ from app.crypto import CryptoBox
 from app.database import SessionLocal
 from app.models import (
     AccessPoint,
+    ConfigBackup,
     CredentialProfile,
     Deployment,
     DeploymentTarget,
@@ -31,7 +32,8 @@ from app.platforms import (
     profile_compatibility,
 )
 from app.services.audit import record_event
-from app.services.backups import create_backup, enforce_retention
+from app.services import ap_settings
+from app.services.backups import create_backup, decrypt_backup, enforce_retention
 from app.services.backup_history import get_policy, run_scheduler_tick
 from app.services.diagnostic_bundles import enforce_bundle_retention, store_bundle
 from app.services.diagnostics import MAX_BUNDLE_BYTES, MAX_COLLECT_SECONDS, profile_commands
@@ -43,7 +45,7 @@ from app.services.factory import device_login_profile_name, generate_device_pass
 from app.services.netconfig import auth_server_defined
 from app.services.jobs import enqueue_job
 from app.settings import get_settings
-from app.wlan import dialect_for, state_hash, verify_profile_state
+from app.wlan import dialect_for, needs_ssh, state_hash, verify_profile_state
 
 
 logging.basicConfig(
@@ -622,6 +624,11 @@ def _device_context(target: DeploymentTarget, desired: dict | None = None):
             )
     profile = ap.credential_profile
     protocol = _select_protocol(ap, profile)
+    if protocol == "rest" and (needs_ssh(desired or {}) or needs_ssh(target.previous_state or {})):
+        # WPA3 / Enhanced Open and the optional SSID options have a verified form over SSH only: use SSH, or refuse.
+        if not (ap.capabilities.get("ssh_reachable") and ap.ssh_trusted_at and ap.ssh_host_key_line):
+            raise DeviceProtocolError("this profile uses options that are only written over SSH, and this AP has no trusted SSH identity")
+        protocol = "ssh"
     password = decrypt_password(profile, CryptoBox())
     return ap, protocol, _adapter(ap, profile, protocol, password)
 
@@ -746,7 +753,7 @@ def _finalize_target_success(
     desired = dict(deployment.plan["profile"])
     actual = get_ssid_profile(configuration, str(desired["name"]))
     if deployment.operation == "apply":
-        verification = verify_profile_state(desired, actual)
+        verification = verify_profile_state(desired, actual, strict=True)
         if not verification["matches"]:
             target.verification = verification
             raise DeviceProtocolError("post-change SSID verification failed")
@@ -810,7 +817,7 @@ def _reconcile_interrupted_target(
     configuration = adapter.backup()
     actual = get_ssid_profile(configuration, str(desired["name"]))
     verification = (
-        verify_profile_state(desired, actual)
+        verify_profile_state(desired, actual, strict=True)
         if deployment.operation == "apply"
         else {"matches": actual is None, "differences": [] if actual is None else ["profile still present"]}
     )
@@ -1436,6 +1443,165 @@ def _factory_setup_job(db: Session, job: Job) -> dict:
     return {"password_changed": changed, "verified": verified, "credential_profile": used}
 
 
+
+_SETTINGS_OK = {"applied", "unchanged"}
+
+
+def _strings_in(value) -> list[str]:
+    """Every string inside a nested secrets structure, for redacting error messages."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in _strings_in(v)]
+    if isinstance(value, list):
+        return [s for v in value for s in _strings_in(v)]
+    return []
+
+
+def _settings_one(db: Session, job: Job, spec: dict, *, group: str, desired: dict | None, box: CryptoBox, redact: list[str]) -> dict:
+    """Apply (or undo) one settings group on one AP: back up, plan from the live configuration, send, read back, verify, roll back."""
+    out: dict = {"ap_id": spec["ap_id"], "status": "failed", "commands": [], "warnings": [], "differences": [], "pre_backup_id": None, "post_backup_id": None, "message": None}
+    ap = db.get(AccessPoint, spec["ap_id"])
+    if ap is None:
+        out["message"] = "the access point no longer exists"
+        return out
+    out.update(ap_name=ap.name, address=ap.address)
+    try:
+        assessment = assess_platform(ap.model, ap.firmware_version, identity=identity_of(ap.device_data))
+        if not assessment.write_eligible:
+            out.update(status="blocked", message=f"writes to this platform are not enabled ({assessment.compatibility_status}): {assessment.compatibility_reason}")
+            return out
+        profile = ap.credential_profile
+        if not (ap.capabilities.get("ssh_reachable") and ap.ssh_trusted_at and ap.ssh_host_key_line):
+            out.update(status="blocked", message="settings are written over SSH, and this AP has no trusted SSH identity")
+            return out
+        adapter = _adapter(ap, profile, "ssh", decrypt_password(profile, box))
+        pre_configuration = adapter.backup()
+        pre = _create_device_backup(db, ap=ap, protocol="ssh", configuration=pre_configuration, reason="pre-settings", actor=job.requested_by)
+        out["pre_backup_id"] = pre.id
+        db.commit()
+        before = ap_settings.parse_current(pre_configuration, reveal=True)
+        if desired is None:        # an undo: the values come from the backup taken before the change being undone
+            row = db.get(ConfigBackup, spec["backup_id"])
+            if row is None or row.access_point_id != ap.id:
+                out["message"] = "the backup to restore from no longer exists"
+                return out
+            desired = ap_settings.desired_from_state(group, ap_settings.parse_current(decrypt_backup(row, box), reveal=True))
+            try:
+                desired = ap_settings.clean(group, desired)
+            except ap_settings.SettingsError:
+                if group != "snmp":
+                    out["message"] = f"the earlier value cannot be re-entered by the manager (it uses characters this editor does not allow); restore it from backup {row.id}"
+                    return out
+        plan = ap_settings.plan(group, before, desired)
+        out["warnings"] = plan.warnings
+        out["unrestorable"] = plan.unrestorable
+        if not plan.changed:
+            out["status"] = "unchanged"
+            out["message"] = "the AP already has these values"
+            return out
+        out["commands"] = plan.shown
+        apply_error = None
+        try:
+            adapter.apply_settings(plan.commands)
+        except Exception as exc:    # noqa: BLE001 - whatever happened, the AP is read back before anything is concluded
+            apply_error = _safe_error(exc, *redact)
+        if settings.deployment_verify_delay_seconds:
+            time.sleep(settings.deployment_verify_delay_seconds)
+        post_configuration = adapter.backup()
+        post = _create_device_backup(db, ap=ap, protocol="ssh", configuration=post_configuration, reason="post-settings", actor=job.requested_by)
+        out["post_backup_id"] = post.id
+        db.commit()
+        after = ap_settings.parse_current(post_configuration, reveal=True)
+        differences = ap_settings.verify(group, after, desired, before)
+        if apply_error and "nothing was committed" in apply_error:
+            out.update(message=apply_error, differences=[])
+            return out
+        if not differences:
+            out["status"] = "applied"
+            if apply_error:
+                # The session broke (or the AP closed it) after the change was committed: the read-back is what counts.
+                out["warnings"] = out["warnings"] + [f"the SSH session reported a problem ({apply_error}) but the configuration read back from the AP matches"]
+            return out
+        out["differences"] = differences
+        out["message"] = apply_error or "the AP's configuration does not match what was asked for after the change"
+        rollback = ap_settings.rollback_desired(group, before, desired, after)
+        try:
+            rollback = ap_settings.clean(group, rollback)
+        except ap_settings.SettingsError:
+            if group != "snmp":
+                out.update(status="rollback_failed", message=out["message"] + "; the earlier value cannot be re-entered by the manager, restore backup " + pre.id)
+                return out
+        undo = ap_settings.plan(group, after, rollback)
+        if undo.changed:
+            try:
+                adapter.apply_settings(undo.commands)
+            except Exception as exc:    # noqa: BLE001
+                out["message"] += "; undo failed: " + _safe_error(exc, *redact)
+            settled = adapter.backup()
+            again = _create_device_backup(db, ap=ap, protocol="ssh", configuration=settled, reason="post-settings-rollback", actor=job.requested_by)
+            out["rollback_backup_id"] = again.id
+            db.commit()
+            left = ap_settings.verify(group, ap_settings.parse_current(settled, reveal=True), rollback, None)
+        else:
+            left = []
+        out["status"] = "rolled_back" if not left else "rollback_failed"
+        if left:
+            out["differences"] = out["differences"] + [f"after the undo: {item}" for item in left]
+        return out
+    except Exception as exc:        # noqa: BLE001
+        db.rollback()
+        out["message"] = _safe_error(exc, *redact)
+        return out
+
+
+def _settings_job(db: Session, job: Job) -> dict:
+    """Change one group of settings on one or more APs, one AP at a time, the first AP being the canary.
+
+    The first AP that does not end in the requested state stops the batch; the rest are reported as skipped. The job fails (so it is
+    seen as failed) but its result still says exactly what happened to every AP. A job is never retried automatically.
+    """
+    payload = dict(job.payload or {})
+    group = str(payload.get("group") or "")
+    mode = payload.get("mode", "apply")
+    if group not in ap_settings.GROUPS:
+        raise DeviceProtocolError("unknown settings group")
+    box = CryptoBox()
+    secret: dict = {}
+    if payload.get("secrets_enc"):
+        import base64
+        import json
+        secret = json.loads(box.decrypt(base64.b64decode(payload["secrets_enc"]), purpose="settings-secrets", object_id=job.id).decode("utf-8"))
+    redact = [x for x in _strings_in(secret) if x]
+    targets = payload.get("targets") or []
+    desired = None if mode == "undo" else ap_settings.merge_secrets(group, payload.get("desired") or {}, secret)
+    results: list[dict] = []
+    halted = False
+    for position, spec in enumerate(targets):
+        spec = spec if isinstance(spec, dict) else {"ap_id": spec}
+        if halted:
+            results.append({"ap_id": spec["ap_id"], "status": "skipped", "commands": [], "warnings": [], "differences": [], "message": "not attempted: an earlier AP did not end in the requested state"})
+        else:
+            outcome = _settings_one(db, job, spec, group=group, desired=desired, box=box, redact=redact)
+            outcome["canary"] = position == 0 and len(targets) > 1
+            results.append(outcome)
+            record_event(
+                db, action=f"ap.settings.{mode}", actor_user_id=job.requested_by, object_type="access_point", object_id=spec["ap_id"],
+                success=outcome["status"] in _SETTINGS_OK,
+                details={"group": group, "status": outcome["status"], "commands": outcome["commands"], "differences": outcome["differences"], "job_id": job.id},
+            )
+            halted = outcome["status"] not in _SETTINGS_OK
+        job.result = {"group": group, "mode": mode, "targets": results, "done": False}
+        db.commit()
+    ok = all(r["status"] in _SETTINGS_OK for r in results)
+    job.payload = {k: v for k, v in payload.items() if k != "secrets_enc"}    # the encrypted secrets are not kept once the job is over
+    job.result = {"group": group, "mode": mode, "targets": results, "done": True, "ok": ok}
+    db.commit()
+    if not ok:
+        bad = next(r for r in results if r["status"] not in _SETTINGS_OK and r["status"] != "skipped")
+        raise SettingsFailed(f"{bad.get('ap_name') or bad['ap_id']}: {bad['status'].replace('_', ' ')}: {bad.get('message') or 'see the job result'}"[:600])
+    return job.result
+
 _HANDLERS: dict[str, Callable[[Session, Job], dict]] = {
     "probe": _probe_job,
     "discover": _discover_job,
@@ -1443,6 +1609,7 @@ _HANDLERS: dict[str, Callable[[Session, Job], dict]] = {
     "diagnostics": _diagnostics_job,
     "observe": _observe_job,
     "factory_setup": _factory_setup_job,
+    "settings_apply": _settings_job,
     "export_probe": _export_probe_job,
     "export_test": _export_test_job,
 }
@@ -1556,7 +1723,10 @@ def run_forever() -> None:
                     db.commit()
             except Exception as exc:
                 db.rollback()
-                logger.exception("job %s failed", job_id)
+                if isinstance(exc, SettingsFailed):
+                    logger.warning("job %s: %s", job_id, exc)      # an expected outcome (a verified rollback), already recorded per AP: no traceback
+                else:
+                    logger.exception("job %s failed", job_id)
                 finish_failure(db, job_id, exc)
 
 

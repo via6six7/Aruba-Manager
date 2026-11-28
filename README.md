@@ -1,4 +1,4 @@
-# Aruba Standalone Manager Installer v0.1.5.2-alpha.6
+# Aruba Standalone Manager Installer v0.1.5.2-alpha.7
 
 ## What is new in this package
 

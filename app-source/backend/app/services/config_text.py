@@ -58,6 +58,14 @@ def redact_line(line: str) -> str:
     keep = _CREDENTIAL_COMMANDS.get(tokens[0].lower())
     if keep is not None and len(tokens) > keep:
         return indent + " ".join(tokens[:keep] + [SECRET_MASK])
+    if tokens[0].lower() == "snmp-server" and len(tokens) > 3:
+        # Seen on a real AP-325 (2026-11-22): `snmp-server host 192.0.2.60 version 2c <community in CLEAR>` and
+        # `snmp-server user <name> SHA <hash> AES <hash>`. Neither line has a keyword the general rule below would notice.
+        sub = tokens[1].lower()
+        if sub == "host" and len(tokens) > 5:
+            return indent + " ".join(tokens[:5] + [SECRET_MASK])
+        if sub == "user":
+            return indent + " ".join(tokens[:3] + [SECRET_MASK])
     for index, token in enumerate(tokens):
         if _SECRET_TOKEN.search(token):
             if index + 1 < len(tokens):

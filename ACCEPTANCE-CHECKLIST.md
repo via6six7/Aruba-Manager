@@ -166,7 +166,7 @@
 - [ ] The first full deployment reaches `/readyz` and presents the generated application credentials.
 - [ ] Record total elapsed time, VM CPU/RAM, Proxmox storage type, and WAN throughput for Beta sizing.
 
-## v0.1.5.2-alpha.6 feature acceptance (manual, on a real VM with a real AP)
+## v0.1.5.2-alpha.7 feature acceptance (manual, on a real VM with a real AP)
 
 Run these after the install reaches `/readyz` and the GUI loads. Everything below was tested against fixtures, imitation CLI
 servers and a real PostgreSQL stack, but not against a real access point except where a real capture was used.
@@ -188,5 +188,10 @@ servers and a real PostgreSQL stack, but not against a real access point except 
 - [ ] WPA2-Enterprise: define an authentication server on an AP, deploy an enterprise profile that names it (it should deploy and verify), then try one that names a server the AP does not have (the preview must refuse it with `auth_server_missing`).
 - [ ] Credentials: press Show password on a "device login" profile, confirm a wrong password is refused, and confirm the audit log shows the attempts without any password.
 - [ ] AP-315: repeat the two items above and record the firmware, the exact message of anything the AP refused, and whether `dot11v` is accepted. Writes stay blocked on it until that has been done.
+- [ ] Network Services: press Edit on NTP, preview, apply, and confirm the AP now has that server (`show running-config`); press Undo and confirm it is gone. Try a bad value (for example `x;reboot`) and confirm it is refused before anything is sent.
+- [ ] Network Services: choose two APs for one change, confirm the first goes first and, if you can make the first one refuse a line, that the second is reported `skipped`.
+- [ ] SNMP: add a community, a v2c trap host and an SNMPv3 user; confirm the page shows counts and names but never a community; confirm the audit log and the Jobs page show no secret.
+- [ ] Wireless Profiles: create a WPA3-Personal profile with MAC authentication, deploy it to one AP, confirm `opmode wpa3-sae-aes` and the options on the AP, then deploy Enhanced Open, then remove it. Report any AP that stores something other than what was asked for.
+- [ ] Clusters: press Read all access points and compare the grouping with `show aps` on the conductor.
 - [ ] Record anything that looked wrong, with the page, the AP model and firmware.
 

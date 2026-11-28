@@ -1,8 +1,41 @@
 # Changelog
 
-## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.6, 2026-11-23)
+## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.7, 2026-11-22)
 
-The application release number stays 0.1.4.5 because the packaged installer binaries pin it; the package version changes. Migrations `0004_backups`, `0005_diagnostics`, `0006_sites`, `0007_observations` and `0008_factory_setup` add the schema.
+The application release number stays 0.1.4.5 because the packaged installer binaries pin it; the package version changes. Migrations `0004_backups`, `0005_diagnostics`, `0006_sites`, `0007_observations`, `0008_factory_setup`, `0009_settings_apply` and `0010_wireless_options` add the schema.
+
+### Changed since v0.1.5.2-alpha.6 (wish-list item: edit the settings of an AP, WPA3, clusters)
+
+- **Added: editing settings from Network Services.** NTP, syslog (server and a level per category), HTTP proxy (host, port, bypass hosts), SNMP (communities,
+  v2c trap hosts, SNMPv3 users), time zone, login banner, and per-AP options (name, LEDs off, Telnet). You send values, never commands: every value is
+  validated against a small grammar, the AP commands are generated from it (`app/services/ap_settings.py`), and Preview shows exactly what would be sent with
+  secrets masked. Apply is a `settings_apply` job (migration `0009`): a backup, a plan made from the configuration read live from the AP, ONE transaction
+  that stops at the first line the AP refuses and discards the uncommitted change instead of committing it (`run_ssh_transaction`), a read-back, and a
+  rollback if the read-back does not match. Several APs can be chosen: the first is the canary and the first failure stops the batch. Undo restores the
+  earlier values from the backup taken before the change. A job is never retried.
+- **The syntax was written to, read back from and removed on a real AP-325** (AOS 10.4.1.9) with the lab AP restored to its saved baseline each time
+  (`tests/fixtures/aos10_console/README.txt`, batch 5). Findings that shaped the design: the AP keeps ONE NTP server and ONE syslog server (a second replaces
+  the first); removal syntax differs (`no ntp-server` takes no argument, `no snmp-server host` needs the full form); communities and SNMPv3 passwords are stored
+  as one-way hashes, so they are write-only and cannot be restored by Undo (the preview says so and asks for confirmation); an uncommitted change is discarded by `end`.
+- **Added: Wireless Profiles v2 (migration `0010`).** WPA3-Personal (SAE), WPA2 + WPA3-Personal (transition), Enhanced Open (OWE), MAC authentication, advertise
+  AP name, dynamic multicast optimization, deny intra-VLAN traffic and an inactivity timeout, written over SSH. Verified on the same AP-325: all stored as
+  written. **A real AP accepts an unknown security mode (`wpa3`) without complaint and stores it as `opensystem` - an OPEN network.** The manager therefore
+  sends only the exact words seen stored as written and compares the read-back strictly right after a change; a profile that came out open is a failed
+  deployment and is rolled back. The parser no longer reads WPA3 as WPA2 or Enhanced Open as open. An option a profile leaves off is not part of its state, so
+  profiles saved before this release keep their state hash (checked against the alpha.6 code) and are not reported as drifted. REST has no verified form for any
+  of this: the worker uses SSH for such profiles and refuses when the AP has no trusted SSH identity.
+- **Added: Clusters page** (`GET /api/v1/clusters`, read-only). Access points are grouped by the conductor address each reports in its latest `show summary`;
+  findings are the AP's own wording (Configuration Dirty, Cluster-Security DTLS disabled, Allow New APs, conductor moves, a different manager). Joining, leaving
+  and re-electing a conductor are NOT offered: those commands were not tried, and two factory AP-325s did not join each other. A member's own output has not been captured.
+- **Fixed: an SNMP trap host's community was shown in clear.** A real AP prints `snmp-server host <addr> version 2c <community>` with the community in clear, and
+  `snmp-server user <name> SHA <hash> AES <hash>` with the hashes after protocol words; the general masking rule did not recognise either, so backup diffs and the
+  audit record of a backup change could show them. Both are masked now (this changes the comparison digest of a configuration that has such a line: one extra
+  "changed" backup per such AP after the upgrade).
+- Error messages and audit records never carry an SNMP community, a trap-host community, an SNMPv3 password or a Wi-Fi passphrase (`safe_command`).
+- Help: 10 new entries (settings guide, WPA3 guide, clusters guide, a rollback troubleshooter, and the syntax of ntp-server, clock timezone, banner, name/led/telnet,
+  opmode and the SSID options); `x-snmp`, `x-proxy`, `x-syslog-server` and `x-auth-server` move from "expected" to "seen on your AP".
+- Tests: 700+ (settings engine against the real stored lines, an imitation AP, the guarded transaction over real SSH, API, UI logic under node and in headless Edge,
+  15 deliberate mutations all caught); a real-stack run against PostgreSQL and the real worker container.
 
 ### Changed since v0.1.5.2-alpha.5 (the first items of the user's wish list: easier pages)
 

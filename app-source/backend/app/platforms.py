@@ -657,6 +657,11 @@ def profile_compatibility(assessment: PlatformAssessment, desired: dict[str, Any
             "802.11v (BSS transition) is not an SSID setting on AOS 10 in local mode: it is not sent to this AP and not compared "
             "afterwards. The profile keeps it for Instant APs."
         )
+    if desired.get("security_mode") in {"wpa3-personal", "wpa2-wpa3-personal", "enhanced-open"}:
+        warnings.append(
+            "WPA3 / Enhanced Open were written to and read back from an AP-325 on AOS 10.4.1.9. This AP's own read-back decides: an AP that "
+            "stores something else (an unknown mode is stored as an OPEN network) fails verification and the change is rolled back."
+        )
     if "6" in available:
         warnings.append(
             "This AP is 6 GHz capable, but v0.1.4.5 common profiles intentionally manage only 2.4/5 GHz. "

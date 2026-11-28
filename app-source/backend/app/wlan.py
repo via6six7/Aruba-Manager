@@ -10,7 +10,23 @@ _SECURITY_TO_OPMODE = {
     "open": "opensystem",
     "wpa2-personal": "wpa2-psk-aes",
     "wpa2-enterprise": "wpa2-aes",
+    # Written to, read back from and removed on an AP-325 (AOS 10.4.1.9) on 2026-11-22. An invalid mode (for example "wpa3") is ACCEPTED by
+    # that AP and stored as "opensystem" = an open network, so these exact words are the only ones ever sent, and the read-back is compared.
+    "wpa3-personal": "wpa3-sae-aes",
+    "wpa2-wpa3-personal": "wpa2-psk-aes,wpa3-sae-aes",
+    "enhanced-open": "enhanced-open",
 }
+PERSONAL_MODES = frozenset({"wpa2-personal", "wpa3-personal", "wpa2-wpa3-personal"})   # modes that carry a passphrase
+EXTENDED_MODES = frozenset({"wpa3-personal", "wpa2-wpa3-personal", "enhanced-open"})   # modes only written over SSH
+# Optional SSID options (hardware-verified syntax: the word turns it on, "no <word>" turns it off; inactivity-timeout takes 60-86400 seconds).
+# A key is part of the canonical state ONLY while it is switched on, so profiles stored before these options existed keep their state hash.
+OPTION_COMMANDS = {
+    "mac_authentication": "mac-authentication",
+    "advertise_ap_name": "advertise-ap-name",
+    "dynamic_multicast_optimization": "dynamic-multicast-optimization",
+    "deny_intra_vlan": "deny-intra-vlan-traffic",
+}
+OPTION_KEYS = (*OPTION_COMMANDS, "inactivity_timeout")
 
 _STATE_KEYS = (
     "name",
@@ -54,7 +70,16 @@ def dialect_for(os_family: str | None) -> Dialect:
 
 
 def canonical_state(value: dict[str, Any]) -> dict[str, Any]:
-    return {key: value.get(key) for key in _STATE_KEYS}
+    state = {key: value.get(key) for key in _STATE_KEYS}
+    for key in OPTION_KEYS:
+        if value.get(key):
+            state[key] = value[key]
+    return state
+
+
+def needs_ssh(state: dict[str, Any]) -> bool:
+    """Whether a profile uses something that is only written over SSH (the REST payload has no verified form for it)."""
+    return state.get("security_mode") in EXTENDED_MODES or any(state.get(key) for key in OPTION_KEYS)
 
 
 def state_hash(value: dict[str, Any]) -> str:
@@ -83,10 +108,10 @@ def render_profile_block(
         f" type {value['network_type']}",
         f" opmode {opmode_for(value)}",
     ]
-    if value["security_mode"] == "wpa2-personal":
+    if value["security_mode"] in PERSONAL_MODES:
         rendered = "<redacted>" if redact_secret else passphrase
         if not rendered:
-            raise ValueError("WPA2-Personal rendering requires a passphrase")
+            raise ValueError("a personal-security rendering requires a passphrase")
         lines.append(f" wpa-passphrase {rendered}")
     elif value["security_mode"] == "wpa2-enterprise":
         if not value.get("auth_server"):
@@ -114,9 +139,12 @@ def render_profile_block(
         [
             " deny-inter-user-bridging" if value["deny_inter_user_bridging"] else " no deny-inter-user-bridging",
             " deny-local-routing" if value["deny_local_routing"] else " no deny-local-routing",
-            " exit",
         ]
     )
+    lines.extend(f" {command}" for key, command in OPTION_COMMANDS.items() if value.get(key))
+    if value.get("inactivity_timeout"):
+        lines.append(f" inactivity-timeout {value['inactivity_timeout']}")
+    lines.append(" exit")
     return "\n".join(lines)
 
 
@@ -134,7 +162,10 @@ def redacted_diff(current: dict[str, Any] | None, desired: dict[str, Any] | None
     )
 
 
-def verify_profile_state(desired: dict[str, Any], actual: dict[str, Any] | None) -> dict[str, Any]:
+def verify_profile_state(desired: dict[str, Any], actual: dict[str, Any] | None, *, strict: bool = False) -> dict[str, Any]:
+    """Compare a desired state with what the AP has. ``strict`` is for the read-back right after a change: an option the profile leaves
+    off must then be off on the AP too. Compliance checks stay non-strict, so an option someone switched on outside the manager on a
+    profile that never mentions it is not reported as drift."""
     if actual is None:
         return {"matches": False, "differences": [{"field": "profile", "expected": "present", "actual": "missing"}]}
     expected = canonical_state(desired)
@@ -146,7 +177,11 @@ def verify_profile_state(desired: dict[str, Any], actual: dict[str, Any] | None)
         actual_value = actual.get(key)
         if actual_value != expected_value:
             differences.append({"field": key, "expected": expected_value, "actual": actual_value})
-    if expected.get("security_mode") == "wpa2-personal" and not actual.get("has_passphrase"):
+    if strict:
+        for key in OPTION_KEYS:
+            if key not in expected and actual.get(key) not in (None, False):
+                differences.append({"field": key, "expected": "off", "actual": actual.get(key)})
+    if expected.get("security_mode") in PERSONAL_MODES and not actual.get("has_passphrase"):
         differences.append({"field": "passphrase", "expected": "configured", "actual": "not detected"})
     return {"matches": not differences, "differences": differences}
 
@@ -192,6 +227,8 @@ def rest_ssid_payload(
     """
 
     value = canonical_state(state)
+    if action != "delete" and needs_ssh(value):
+        raise ValueError("this profile uses WPA3/Enhanced Open or optional SSID options, which are only written over SSH")
     if action == "delete":
         return {
             "ssid-profile": {
@@ -287,8 +324,8 @@ def ssh_ssid_commands(
     ]
     if (
         previous is not None
-        and previous.get("security_mode") == "wpa2-personal"
-        and value["security_mode"] != "wpa2-personal"
+        and previous.get("security_mode") in PERSONAL_MODES
+        and value["security_mode"] not in PERSONAL_MODES
     ):
         commands.append("no wpa-passphrase")
     if (
@@ -314,9 +351,9 @@ def ssh_ssid_commands(
             f"opmode {opmode_for(value)}",
         ]
     )
-    if value["security_mode"] == "wpa2-personal":
+    if value["security_mode"] in PERSONAL_MODES:
         if not passphrase:
-            raise ValueError("WPA2-Personal CLI transaction requires a passphrase")
+            raise ValueError("a personal-security CLI transaction requires a passphrase")
         commands.append(f"wpa-passphrase {passphrase}")
     elif value["security_mode"] == "wpa2-enterprise":
         commands.append(f"auth-server {value['auth_server']}")
@@ -347,10 +384,18 @@ def ssh_ssid_commands(
                 else "no deny-inter-user-bridging"
             ),
             "deny-local-routing" if value["deny_local_routing"] else "no deny-local-routing",
-            "end",
-            "commit apply",
         ]
     )
+    for key, command in OPTION_COMMANDS.items():
+        if value.get(key):
+            commands.append(command)
+        elif previous is not None and previous.get(key):
+            commands.append(f"no {command}")                   # only taken back when the AP had it on: nothing is sent for what was never set
+    if value.get("inactivity_timeout"):
+        commands.append(f"inactivity-timeout {value['inactivity_timeout']}")
+    elif previous is not None and previous.get("inactivity_timeout"):
+        commands.append("no inactivity-timeout")
+    commands.extend(["end", "commit apply"])
     if dialect.unsupported:
         commands = [c for c in commands if _setting_of(c) not in dialect.unsupported]
     return commands

@@ -137,3 +137,22 @@ def test_truncation_caps_displayed_lines_but_not_the_counts():
     assert (diff.added, diff.removed) == (300, 300)
     assert len(diff.sections) == 300
     assert sum(len(hunk["lines"]) for hunk in diff.hunks) <= 50
+
+
+def test_snmp_trap_host_community_and_v3_user_lines_are_masked_as_a_real_ap_prints_them():
+    """A real AP-325 prints the v2c community of a trap host in clear and the v3 user's hashes after protocol words."""
+    from app.services.config_text import comparable_lines, diff_configs
+
+    text = (
+        "snmp-server host 192.0.2.60 version 2c TestCommunity123\n"
+        "snmp-server user monitor SHA 9df7f14ed6e613d8b82175b248c0d5f832b5e595a77774d4 AES eb51db536484cab594d24ab1be9662c7bcd0aab9f1e3ca50\n"
+        "snmp-server community 0000000000000000000000000000000000000000000000000000000000000000\n"
+        "snmp-server engine-id 80001234\n"
+    )
+    shown = "\n".join(comparable_lines(text))
+    for secret in ("TestCommunity123", "9df7f14e", "eb51db53", "0000000000000000"):
+        assert secret not in shown
+    assert "snmp-server host 192.0.2.60 version 2c <redacted>" in shown and "snmp-server user monitor <redacted>" in shown
+    assert "snmp-server engine-id 80001234" in shown                       # not a secret, still visible
+    changed = diff_configs("hostname a\n", "hostname a\n" + text)
+    assert all(secret not in repr(changed.as_dict()) for secret in ("TestCommunity123", "9df7f14e"))

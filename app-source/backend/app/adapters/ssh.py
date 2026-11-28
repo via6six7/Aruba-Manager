@@ -72,8 +72,29 @@ def validate_cli_results(results: dict[str, str]) -> None:
     for command, output in results.items():
         for pattern in _CLI_ERROR_PATTERNS:
             if pattern.search(output):
-                safe_command = "wpa-passphrase <redacted>" if command.startswith("wpa-passphrase ") else command
-                raise DeviceProtocolError(f"Aruba CLI rejected command: {safe_command}")
+                raise DeviceProtocolError(f"Aruba CLI rejected command: {safe_command(command)}")
+
+
+def safe_command(command: str) -> str:
+    """A configuration line with anything secret removed, for error messages, logs and audit records.
+
+    Secrets in the lines this manager sends: a Wi-Fi passphrase, an SNMP community, an SNMPv3 user's passwords, and the community
+    of an SNMP host (the AP prints it in clear).
+    """
+    tokens = command.split()
+    if not tokens:
+        return ""
+    if tokens[0] == "wpa-passphrase":
+        return "wpa-passphrase <redacted>"
+    start = 1 if tokens[0] == "no" else 0
+    if tokens[start : start + 1] == ["snmp-server"] and len(tokens) > start + 1:
+        keep = start + 2
+        if tokens[start + 1] == "host":
+            keep = min(len(tokens), start + 5)      # snmp-server host <addr> version <v>; the community follows
+        elif tokens[start + 1] == "user":
+            keep = min(len(tokens), start + 3)      # snmp-server user <name>; protocols and passwords follow
+        return " ".join(tokens[:keep] + (["<redacted>"] if len(tokens) > keep else []))
+    return command
 
 
 
@@ -194,6 +215,7 @@ async def _run_commands(
     password: str,
     expected_host_key_line: str,
     commands: list[str],
+    abort_on_error: bool = False,
 ) -> dict[str, str]:
     asyncssh = _import_asyncssh()
     settings = get_settings()
@@ -232,6 +254,12 @@ async def _run_commands(
                     results[command] = await _read_until_prompt(
                         process.stdout, settings.network_command_timeout_seconds
                     )
+                    if abort_on_error and cli_rejection(results[command]):
+                        # The AP refused a line of a transaction. Leave configuration mode WITHOUT committing, so the half-entered
+                        # change is discarded with the session instead of being applied by the 'commit apply' that follows.
+                        process.stdin.write("end\n")
+                        await process.stdin.drain()
+                        raise DeviceProtocolError(f"Aruba CLI rejected command: {safe_command(command)}; nothing was committed")
                 process.stdin.write("exit\n")
                 await process.stdin.drain()
                 return results
@@ -365,6 +393,33 @@ def factory_first_login(
             expected_host_key_line=expected_host_key_line,
         )
     )
+
+
+def run_ssh_transaction(
+    *,
+    host: str,
+    port: int,
+    username: str,
+    password: str,
+    expected_host_key_line: str | None,
+    commands: list[str],
+) -> dict[str, str]:
+    """Like run_ssh_config_commands, but stops at the first refused line and discards the uncommitted change (see _run_commands)."""
+    if not expected_host_key_line:
+        raise DeviceIdentityMismatch("SSH host key has not been trusted")
+    results = asyncio.run(
+        _run_commands(
+            host=host,
+            port=port,
+            username=username,
+            password=password,
+            expected_host_key_line=expected_host_key_line,
+            commands=commands,
+            abort_on_error=True,
+        )
+    )
+    validate_cli_results(results)
+    return results
 
 
 def run_ssh_config_commands(

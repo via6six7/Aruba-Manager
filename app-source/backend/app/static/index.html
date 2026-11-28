@@ -10,7 +10,9 @@
   <script src="/rfmodel.js" defer></script>
   <script src="/floorplan.js" defer></script>
   <script src="/clientviz.js" defer></script>
+  <script src="/settingseditor.js" defer></script>
   <script src="/netservices.js" defer></script>
+  <script src="/clusters.js" defer></script>
   <script src="/helpsearch.js" defer></script>
   <script src="/help.js" defer></script>
   <script src="/app.js" defer></script>
@@ -46,6 +48,7 @@
         <button data-page="sites">Sites &amp; Maps</button>
         <button data-page="security">Security</button>
         <button data-page="netsvc">Network Services</button>
+        <button data-page="clusters">Clusters</button>
         <button data-page="guests">Guests &amp; Clients</button>
         <button data-page="platforms">Platform Catalog</button>
         <button data-page="wireless">Wireless Profiles</button>
@@ -188,8 +191,17 @@
             <p id="nsv-source" class="muted"></p>
             <button type="button" class="help-link" data-help="g-security-pages">How to read this page</button><button id="refresh-netsvc-button" type="button" class="secondary">Refresh</button>
           </div>
-          <p class="callout nc-notice"><strong>Read-only view of the latest backup</strong><span id="nsv-notice">Secret values are masked. Choose an access point that has a backup.</span></p>
+          <p class="callout nc-notice"><strong>Editable settings and the latest backup</strong><span id="nsv-notice">Secret values are masked. Choose an access point that has a backup.</span></p>
           <div id="nsv-body"></div>
+        </section>
+
+        <section id="page-clusters" class="page">
+          <div class="section-toolbar nc-toolbar">
+            <p class="muted">Access points grouped by the conductor each one reports.</p>
+            <button id="cl-read-all" type="button" class="primary">Read all access points</button><button id="cl-refresh" type="button" class="secondary">Refresh</button>
+          </div>
+          <p class="callout nc-notice"><strong>Read-only</strong><span id="cl-notice">Grouped by the conductor address each access point reports.</span></p>
+          <div id="cl-body"></div>
         </section>
 
         <section id="page-guests" class="page">
@@ -326,6 +338,19 @@
     </form>
   </dialog>
 
+  <dialog id="settings-dialog">
+    <div class="dialog-card wide">
+      <div class="dialog-heading"><div><p id="settings-eyebrow" class="eyebrow">Access point</p><h2 id="settings-title">Edit settings</h2></div><button type="button" class="icon-button" data-close="settings" aria-label="Close">×</button></div>
+      <p id="settings-lead" class="muted"></p>
+      <div id="settings-form" class="se-form"></div>
+      <details id="settings-targets-box" class="se-more hidden"><summary>Apply to more access points (this one goes first, as the canary)</summary><div id="settings-targets"></div></details>
+      <div id="settings-preview" aria-live="polite"></div>
+      <p id="settings-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="settings">Close</button><button type="button" id="settings-undo" class="secondary hidden">Undo this change</button><button type="button" id="settings-preview-button" class="secondary">Preview</button><button type="button" id="settings-apply" class="primary" disabled>Apply</button></div>
+      <p class="fine-print">Nothing is typed to the AP as you wrote it: each value is checked, the AP commands are generated from it, and after the change the AP's configuration is read back. If it does not match, the change is rolled back. A backup is taken before and after.</p>
+    </div>
+  </dialog>
+
   <dialog id="ssh-dialog">
     <div class="dialog-card wide">
       <div class="dialog-heading"><div><p class="eyebrow">Direct access</p><h2>Connect to the AP with SSH</h2></div><button type="button" class="icon-button" data-close="ssh" aria-label="Close">×</button></div>
@@ -404,8 +429,8 @@
         <label>Profile name<input id="wireless-name" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,63}" placeholder="Corp-WiFi"><small class="hint">The name this manager and the AP use for the profile. Letters, numbers, dot, underscore and hyphen; it cannot be renamed later.</small></label>
         <label>Broadcast SSID / ESSID<input id="wireless-essid" required maxlength="32" placeholder="Corp-WiFi"><small class="hint">The network name people see and choose on their devices (up to 32 characters).</small></label>
         <label>Network type<select id="wireless-network-type"><option value="employee">Employee</option><option value="voice">Voice</option><option value="guest">Guest</option></select><small class="hint">How the AP treats the traffic: Employee is normal, Voice gets priority handling, Guest is shown as guest access.</small></label>
-        <label>Security<select id="wireless-security"><option value="wpa2-personal">WPA2-Personal</option><option value="wpa2-enterprise">WPA2-Enterprise</option><option value="open">Open</option></select><small class="hint">WPA2-Personal uses one shared passphrase, WPA2-Enterprise logs each user in through a RADIUS server, Open has no encryption.</small></label>
-        <label id="wireless-passphrase-row">WPA2 passphrase<input id="wireless-passphrase" type="password" minlength="8" maxlength="63" autocomplete="new-password" placeholder="8–63 approved characters"><small class="hint">The shared Wi-Fi password (8 to 63 characters). It is stored encrypted and never shown again.</small></label>
+        <label>Security<select id="wireless-security"><option value="wpa2-personal">WPA2-Personal</option><option value="wpa3-personal">WPA3-Personal (SAE)</option><option value="wpa2-wpa3-personal">WPA2 + WPA3-Personal (transition)</option><option value="wpa2-enterprise">WPA2-Enterprise</option><option value="enhanced-open">Enhanced Open (OWE)</option><option value="open">Open</option></select><small class="hint">Personal modes use one shared passphrase; WPA3 resists offline guessing, and the transition mode lets WPA2-only devices join too. WPA2-Enterprise logs each user in through a RADIUS server. Enhanced Open encrypts without a password. Open has no encryption. WPA3 and Enhanced Open are written over SSH only.</small></label>
+        <label id="wireless-passphrase-row">Passphrase<input id="wireless-passphrase" type="password" minlength="8" maxlength="63" autocomplete="new-password" placeholder="8–63 approved characters"><small class="hint">The shared Wi-Fi password (8 to 63 characters). It is stored encrypted and never shown again.</small></label>
         <label id="wireless-auth-server-row" class="hidden">Authentication server profile<input id="wireless-auth-server" maxlength="64" placeholder="radius-primary"><small class="hint">The name of a RADIUS server already defined on the AP. A name the AP does not have is refused before anything is sent.</small></label>
         <label>VLAN ID<input id="wireless-vlan" type="number" min="1" max="4094" required value="110"><small class="hint">The VLAN that clients on this SSID are placed in (1 to 4094).</small></label>
         <label>RF band<select id="wireless-band"><option value="all">2.4 + 5 GHz</option><option value="5">5 GHz</option><option value="2.4">2.4 GHz</option></select><small class="hint">Which radios broadcast this SSID. 5 GHz is faster; 2.4 GHz reaches further.</small></label>
@@ -414,6 +439,7 @@
         <label>2.4 GHz minimum rate<select id="wireless-g-rate"><option>1</option><option>2</option><option>5</option><option>6</option><option>9</option><option>11</option><option selected>12</option><option>18</option><option>24</option><option>36</option><option>48</option><option>54</option></select><small class="hint">Slowest speed (Mbps) the AP accepts on 2.4 GHz. Raising it removes slow, distant clients and frees airtime.</small></label>
         <label>5 GHz minimum rate<select id="wireless-a-rate"><option>6</option><option>9</option><option selected>12</option><option>18</option><option>24</option><option>36</option><option>48</option><option>54</option></select><small class="hint">Slowest speed (Mbps) the AP accepts on 5 GHz. Same idea as the 2.4 GHz setting.</small></label>
         <label>Maximum clients<input id="wireless-max-clients" type="number" min="1" max="100" value="64" required><small class="hint">The most clients that may join this SSID on one AP (1 to 100).</small></label>
+        <label id="wireless-inactivity-row">Inactivity timeout (seconds)<input id="wireless-inactivity" type="number" min="60" max="86400" placeholder="leave empty for the AP default"><small class="hint">Drops a client that has been silent this long (60 to 86400). Empty leaves the AP's own default.</small></label>
         <label id="wireless-mdid-row" class="hidden">Mobility domain ID<input id="wireless-mdid" type="number" min="1" max="65535" placeholder="4096"><small class="hint">Identifies the group of APs that can fast-roam together (1 to 65535). Needed for 802.11r.</small></label>
       </div>
       <fieldset class="option-grid">
@@ -425,6 +451,10 @@
         <label class="check-row"><input id="wireless-dot11r" type="checkbox"><span><strong>802.11r fast transition</strong><small>Speeds up roaming for devices that support it by sharing keys between APs. Needs a mobility domain ID; a few old clients cannot join when it is on.</small></span></label>
         <label class="check-row"><input id="wireless-client-isolation" type="checkbox"><span><strong>Deny inter-user bridging</strong><small>Stops clients on this SSID from talking to each other (client isolation); they can still reach the network.</small></span></label>
         <label class="check-row"><input id="wireless-local-routing" type="checkbox"><span><strong>Deny local routing</strong><small>Stops the AP from routing between clients on this SSID and other local networks; that traffic must go through your gateway.</small></span></label>
+        <label class="check-row"><input id="wireless-mac-auth" type="checkbox"><span><strong>MAC authentication</strong><small>Checks each device's MAC address against an authentication server before it may join. Written over SSH only.</small></span></label>
+        <label class="check-row"><input id="wireless-advertise-ap-name" type="checkbox"><span><strong>Advertise AP name</strong><small>Includes the access point's name in its beacons, which helps when troubleshooting roaming. Written over SSH only.</small></span></label>
+        <label class="check-row"><input id="wireless-dmo" type="checkbox"><span><strong>Dynamic multicast optimization</strong><small>Turns multicast video and similar streams into unicast to each client, which is more reliable on busy radios. Written over SSH only.</small></span></label>
+        <label class="check-row"><input id="wireless-deny-intra-vlan" type="checkbox"><span><strong>Deny intra-VLAN traffic</strong><small>Stops clients in the same VLAN on this SSID from reaching each other. Written over SSH only.</small></span></label>
       </fieldset>
       <div class="callout"><strong>Bounded configuration</strong><span>Only validated SSID fields are accepted. The UI and API do not expose arbitrary CLI execution.</span></div>
       <p id="wireless-error" class="form-error" role="alert"></p>

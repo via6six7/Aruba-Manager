@@ -1,0 +1,23 @@
+version 10.4.1.0-10.4.1
+name SetMeUp-DD:EE:01
+wlan ssid-profile ZZ-extras
+ enable
+ index 0
+ type employee
+ essid ZZ-extras
+ wpa-passphrase 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+ opmode wpa3-sae-aes
+ max-authentication-failures 5
+ vlan 1
+ rf-band all
+ captive-portal disable
+ mac-authentication
+ dtim-period 1
+ inactivity-timeout 900
+ broadcast-filter none
+ deny-intra-vlan-traffic
+ dynamic-multicast-optimization
+ dmo-channel-utilization-threshold 90
+ local-probe-req-thresh 0
+ max-clients-threshold 64
+ advertise-ap-name

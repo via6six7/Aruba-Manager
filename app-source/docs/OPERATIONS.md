@@ -357,6 +357,53 @@ exported to PNG or JPEG first. If one of the steps fails, the message names what
 **SSH.** The SSH action on Access Points shows the exact command, an Open in my SSH client link (which needs an SSH handler registered on your PC, such as PuTTY or Windows Terminal), the
 host key to compare, and Show password. There is no terminal inside the page yet.
 
+## Editing settings, WPA3 and the Clusters page (alpha.7)
+
+### Editing settings from Network Services
+
+Open **Network Services**, choose an access point and press **Edit...** on a card (NTP, Syslog, HTTP proxy, SNMP, Time zone, Login banner, This AP). The cards show
+what the newest backup says; the Edit button is disabled, with the reason, when the AP cannot be written to (platform not enabled for writes, or no trusted SSH identity).
+
+What happens, in order, and what to look at when it does not go well:
+
+1. **Values, not commands.** Each value is validated (host names and IPv4 addresses, ports 1-65535, time zone name and offset, one ASCII line for the banner, community
+   strings and SNMPv3 passwords from a safe character set). Anything else is refused with the reason. `POST /api/v1/settings/preview` returns the exact lines that would be sent, secrets
+   shown as `<redacted>`.
+2. **One transaction.** `settings_apply` job (Jobs page): backup (`pre-settings`), the plan is made from the configuration read live from the AP (not from the stored backup), then
+   `configure terminal`, the lines, `end`, `commit apply` in one SSH session. The first line the AP refuses ends the session with `end` and **no commit**, so the change is discarded
+   (the job result says `Failed - nothing committed` and names the line, with secrets removed).
+3. **Read-back and rollback.** A fresh `show running-config` (`post-settings` backup) is compared with what was asked for. A mismatch (the AP silently ignored or altered a value)
+   is rolled back and read again; the result says `rolled_back` (or `rollback_failed`, in which case nothing more is attempted and the result names the backup taken just before).
+   If the SSH session breaks after the commit, the read-back decides.
+4. **Batches.** Choose more APs in the window: the first is the canary and APs follow one at a time; the first that does not end as asked stops the batch (the rest show `skipped`). The job
+   then shows as failed, with the per-AP result kept. A settings job is never retried automatically.
+5. **Undo.** After a change, Undo queues a job that restores the earlier values from the `pre-settings` backup. It cannot restore what the AP keeps only as a hash: SNMP community strings and
+   SNMPv3 passwords. Removing one asks for confirmation first.
+
+Behaviour of the AP that you should know (all seen on an AP-325, AOS 10.4.1.9): one NTP server and one syslog server (the second replaces the first); `no ntp-server` and `no syslog-server`
+take no argument; `no snmp-server host` needs the full form; an SNMP trap host's community is stored in clear (this application masks it everywhere); communities and v3 passwords are hashed;
+`syslog-level` has a level per category and the factory value is `warn`. Telnet is offered because the AP offers it; the preview warns that it sends the password in clear.
+
+Secrets: SNMP secrets travel from the browser to the API, are encrypted into the queued job (`secrets_enc`, purpose `settings-secrets`), and are removed from the job when it ends. They are not in
+job results, audit records, error messages, backups' audit summaries or any API response. To check on a deployment: `SELECT payload, result FROM jobs WHERE job_type = 'settings_apply'`.
+
+### Wireless Profiles: WPA3, Enhanced Open and options
+
+New security modes: WPA3-Personal (`wpa3-sae-aes`), WPA2 + WPA3-Personal (`wpa2-psk-aes,wpa3-sae-aes`), Enhanced Open (`enhanced-open`); options: MAC authentication, advertise AP name,
+dynamic multicast optimization, deny intra-VLAN traffic, inactivity timeout (60-86400 s). They are written over SSH only; an AP configured for REST is switched to SSH for them when it has a
+trusted SSH identity, otherwise the preview says `needs_ssh` and the worker refuses.
+
+**An AP-325 accepts an unknown security mode without complaint and stores it as `opensystem` (an open network).** The deployment's read-back is strict for this reason: after a change, an option
+the profile leaves off must be off on the AP, and the security mode must be the one asked for; otherwise the target is rolled back. If a WPA3 deployment fails with a `security_mode` difference
+showing `open`, the AP did not understand the word: report the model and firmware.
+
+Migration `0010_wireless_options` adds the columns and widens the security check; profiles saved earlier are unchanged (same state hash).
+
+### Clusters
+
+**Clusters** groups access points by the conductor address in each AP's latest `show summary` reading. Use *Read all access points* to refresh them (it queues one read-only `observe` job per
+trusted AP). An AP is shown as the conductor when the conductor address it reports is its own. The findings use the AP's own words. It is read-only: joining, leaving or re-electing a conductor have not been tried on hardware.
+
 ## Off-host copies
 
 The appliance's backups live in its own database. If the VM is lost they are lost with it, so

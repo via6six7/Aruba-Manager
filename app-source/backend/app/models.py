@@ -16,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -192,7 +193,7 @@ class WirelessProfile(Base, TimestampMixin):
     __table_args__ = (
         CheckConstraint("network_type IN ('employee','voice','guest')", name="ck_wireless_profiles_type"),
         CheckConstraint(
-            "security_mode IN ('open','wpa2-personal','wpa2-enterprise')",
+            "security_mode IN ('open','wpa2-personal','wpa3-personal','wpa2-wpa3-personal','enhanced-open','wpa2-enterprise')",
             name="ck_wireless_profiles_security",
         ),
         CheckConstraint("rf_band IN ('2.4','5','all')", name="ck_wireless_profiles_band"),
@@ -228,6 +229,11 @@ class WirelessProfile(Base, TimestampMixin):
     mdid: Mapped[int | None] = mapped_column(Integer)
     deny_inter_user_bridging: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     deny_local_routing: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    mac_authentication: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    advertise_ap_name: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    dynamic_multicast_optimization: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    deny_intra_vlan: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    inactivity_timeout: Mapped[int | None] = mapped_column(Integer)
     revision: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     updated_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
@@ -503,7 +509,7 @@ class Job(Base):
     __table_args__ = (
         CheckConstraint(
             "job_type IN ('probe','discover','backup','deploy','rollback_deployment','export_probe','export_test',"
-            "'diagnostics','observe','factory_setup')",
+            "'diagnostics','observe','factory_setup','settings_apply')",
             name="ck_jobs_type",
         ),
         CheckConstraint("status IN ('queued','running','succeeded','failed')", name="ck_jobs_status"),

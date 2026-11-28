@@ -59,7 +59,7 @@ def labels_of(dialog_id: str) -> list[dict]:
 
 def test_every_wireless_behavior_option_has_a_one_line_explanation():
     options = [l for l in labels_of("wireless-dialog") if "check-row" in l["class"]]
-    assert len(options) == 7
+    assert len(options) == 11
     for option in options:
         assert option["notes"] and len(option["notes"][0].strip()) >= 40, option["text"][:60]
         assert len(option["notes"][0].strip()) <= 190, "a one-liner, not a paragraph: " + option["text"][:60]
@@ -67,7 +67,7 @@ def test_every_wireless_behavior_option_has_a_one_line_explanation():
 
 def test_every_other_field_in_the_wireless_dialog_has_a_hint_too():
     fields = [l for l in labels_of("wireless-dialog") if "check-row" not in l["class"]]
-    assert len(fields) == 14
+    assert len(fields) == 15
     for field in fields:
         assert field["notes"] and len(field["notes"][0].strip()) >= 25, field["text"][:60]
 

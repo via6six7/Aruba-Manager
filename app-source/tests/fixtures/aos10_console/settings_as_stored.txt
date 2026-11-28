@@ -1,0 +1,22 @@
+# Lines as an AP-325 (AOS 10.4.1.9) stored them after each setting was written and committed on 2026-11-22. Secret-bearing values are
+# replaced by zeros of the same length; "TestCommunity123" is a throw-away string typed for the test. Syntax findings are in README.txt.
+name LabAP-189-test
+telnet-server
+led-off
+banner motd "Authorized use only"
+clock timezone Pacific -08 00
+snmp-server user monitor SHA 000000000000000000000000000000000000000000000000 AES 000000000000000000000000000000000000000000000000
+snmp-server host 192.0.2.60 version 2c TestCommunity123
+snmp-server community 0000000000000000000000000000000000000000000000000000000000000000
+ntp-server 192.0.2.11
+syslog-server 192.0.2.21  
+syslog-level warn ap-debug 
+syslog-level notice network 
+syslog-level warn security 
+syslog-level warn system 
+syslog-level warn user 
+syslog-level warn user-debug 
+syslog-level warn wireless 
+proxy server proxy.example.net 8080
+proxy exception 192.0.2.30
+proxy exception 192.0.2.31

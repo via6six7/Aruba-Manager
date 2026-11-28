@@ -4,7 +4,7 @@ Written 2026-11-23. The vendor facts below were read from the vendors' own pages
 them is claimed. What this application does today is taken from its own code and tests. Where a vendor page was silent, the cell says so
 instead of guessing.
 
-## What this application does today (v0.1.5.2-alpha.6)
+## What this application does today (v0.1.5.2-alpha.7)
 
 - Floor plan from a PNG or JPEG (up to 10 MiB, 16 000 px a side), scale set by two clicks a known distance apart.
 - Walls drawn by hand with a material (the loss per band is in the RF model the page serves), RF zones (coverage, or excluded) with their own minimum signal and band.

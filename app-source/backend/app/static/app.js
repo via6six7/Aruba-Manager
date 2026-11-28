@@ -237,6 +237,7 @@ function pageMetadata(page) {
     security: ['Authentication and access control', 'Security'],
     help: ['Guides, CLI reference and troubleshooting', 'Help & CLI guide'],
     netsvc: ['Management and logging', 'Network Services'],
+    clusters: ['Conductors and members', 'Clusters'],
     guests: ['Clients and guest access', 'Guests & Clients'],
     platforms: ['Compatibility policy', 'Platform Catalog'],
     wireless: ['Structured desired state', 'Wireless Profiles'],
@@ -287,6 +288,7 @@ async function loadPage(page, quiet = false) {
     if (page === 'aps') await loadAps();
     if (page === 'sites') await loadSites();
     if (page === 'security' || page === 'netsvc' || page === 'guests') await loadNcPage(page);
+    if (page === 'clusters') await Clusters.load();
     if (page === 'help') await loadHelp();
     if (page === 'platforms') await loadPlatforms();
     if (page === 'wireless') await loadWirelessProfiles();
@@ -439,6 +441,7 @@ async function loadAps() {
       if (['awaiting_trust', 'identity_mismatch'].includes(ap.status)) actions.append(actionButton('Review trust', 'trust', ap.id, 'danger-safe'));
       if (ap.status === 'online') actions.append(actionButton('Backup', 'backup', ap.id));
       if (ap.capabilities?.ssh_reachable) actions.append(actionButton('SSH', 'ssh', ap.id));
+      if (ap.capabilities?.ssh_reachable && ap.ssh_trusted_at) actions.append(actionButton('Settings', 'settings', ap.id));
       actions.append(actionButton('Reprobe', 'reprobe', ap.id));
       actions.append(actionButton('Delete', 'delete-ap', ap.id, 'danger-button'));
     }
@@ -1306,6 +1309,7 @@ function resetWirelessForm() {
   $('#wireless-dot11k').checked = true;
   $('#wireless-dot11v').checked = true;
   $('#wireless-security').value = 'wpa2-personal';
+  $('#wireless-inactivity').value = '';
   $('#wireless-band').value = 'all';
   $('#wireless-broadcast-filter').value = 'arp';
   $('#wireless-error').textContent = '';
@@ -1313,13 +1317,16 @@ function resetWirelessForm() {
   updateWirelessConditionalFields();
 }
 
+const WIRELESS_PERSONAL = ['wpa2-personal', 'wpa3-personal', 'wpa2-wpa3-personal'];
+
 function updateWirelessConditionalFields() {
   const security = $('#wireless-security').value;
   const passphraseRow = $('#wireless-passphrase-row');
   const authRow = $('#wireless-auth-server-row');
-  passphraseRow.classList.toggle('hidden', security !== 'wpa2-personal');
+  const personal = WIRELESS_PERSONAL.includes(security);
+  passphraseRow.classList.toggle('hidden', !personal);
   authRow.classList.toggle('hidden', security !== 'wpa2-enterprise');
-  const passphraseRequired = security === 'wpa2-personal' && !(state.editingWirelessProfile?.has_passphrase);
+  const passphraseRequired = personal && !(state.editingWirelessProfile && state.editingWirelessProfile.has_passphrase && WIRELESS_PERSONAL.includes(state.editingWirelessProfile.security_mode));
   $('#wireless-passphrase').required = passphraseRequired;
   $('#wireless-auth-server').required = security === 'wpa2-enterprise';
   $('#wireless-mdid-row').classList.toggle('hidden', !$('#wireless-dot11r').checked);
@@ -1355,6 +1362,11 @@ function openWirelessDialog(profile = null) {
     $('#wireless-mdid').value = profile.mdid ? String(profile.mdid) : '';
     $('#wireless-client-isolation').checked = profile.deny_inter_user_bridging;
     $('#wireless-local-routing').checked = profile.deny_local_routing;
+    $('#wireless-mac-auth').checked = !!profile.mac_authentication;
+    $('#wireless-advertise-ap-name').checked = !!profile.advertise_ap_name;
+    $('#wireless-dmo').checked = !!profile.dynamic_multicast_optimization;
+    $('#wireless-deny-intra-vlan').checked = !!profile.deny_intra_vlan;
+    $('#wireless-inactivity').value = profile.inactivity_timeout ? String(profile.inactivity_timeout) : '';
   } else {
     $('#wireless-passphrase').placeholder = '8–63 approved characters';
   }
@@ -1387,9 +1399,16 @@ function wirelessFormPayload() {
     dot11r,
     deny_inter_user_bridging: $('#wireless-client-isolation').checked,
     deny_local_routing: $('#wireless-local-routing').checked,
+    mac_authentication: $('#wireless-mac-auth').checked,
+    advertise_ap_name: $('#wireless-advertise-ap-name').checked,
+    dynamic_multicast_optimization: $('#wireless-dmo').checked,
+    deny_intra_vlan: $('#wireless-deny-intra-vlan').checked,
   };
+  const inactivity = $('#wireless-inactivity').value.trim();
+  if (inactivity) payload.inactivity_timeout = Number(inactivity);
+  else if (state.editingWirelessProfile) payload.clear_inactivity_timeout = true;
   if (!state.editingWirelessProfile) payload.name = $('#wireless-name').value.trim();
-  if (security === 'wpa2-personal') {
+  if (WIRELESS_PERSONAL.includes(security)) {
     const passphrase = $('#wireless-passphrase').value;
     if (passphrase) payload.passphrase = passphrase;
   }
@@ -2034,6 +2053,7 @@ async function handleTableAction(event) {
     const ap = findAp(id);
     if (action === 'details' && ap) openDetails(ap);
     if (action === 'ssh' && ap) await openSshDialog(ap);
+    if (action === 'settings' && ap) { nc.apId = ap.id; nc.loadedFor = null; nc.renderedKey = ''; await loadPage('netsvc'); }
     if (action === 'trust' && ap) openTrustDialog(ap);
     if (action === 'backup') {
       await api(`/api/v1/aps/${id}/backup`, { method: 'POST' });
@@ -2290,6 +2310,8 @@ function wireEvents() {
   $('#password-form').addEventListener('submit', handlePasswordChange);
   wireSites();
   wireNetservices();
+  SettingsEditor.wire();
+  Clusters.wire();
   wireHelp();
   $('#backup-policy-form').addEventListener('submit', handleBackupPolicySubmit);
   $('#configure-export-button').addEventListener('click', openExportDialog);

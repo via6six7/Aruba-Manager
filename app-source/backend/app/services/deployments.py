@@ -24,7 +24,7 @@ from app.services.netconfig import auth_server_defined
 from app.services.jobs import enqueue_job
 from app.services.wireless import decrypt_profile_passphrase, profile_to_state
 from app.settings import get_settings
-from app.wlan import redacted_diff, state_hash, verify_profile_state
+from app.wlan import needs_ssh, redacted_diff, state_hash, verify_profile_state
 
 
 _ACTIVE_DEPLOYMENT_STATES = {"queued", "running", "rolling_back"}
@@ -71,6 +71,11 @@ def _has_active_deployment(db: Session, ap_id: str) -> bool:
             )
         )
     )
+
+
+def _ssh_trusted(ap: AccessPoint) -> bool:
+    capabilities = ap.capabilities or {}
+    return bool(capabilities.get("ssh_reachable") and ap.ssh_trusted_at is not None and ap.ssh_host_key_line)
 
 
 def _trusted_protocol_available(ap: AccessPoint) -> bool:
@@ -175,6 +180,11 @@ def build_deployment_preview(
             failure = PreviewFailure(compatibility.code, compatibility.reason)
         elif not _trusted_protocol_available(ap):
             failure = PreviewFailure("identity_not_trusted", "no trusted reachable management protocol")
+        elif needs_ssh(desired) and not _ssh_trusted(ap):
+            failure = PreviewFailure(
+                "needs_ssh",
+                "this profile uses WPA3 / Enhanced Open or optional SSID options, which are only written over SSH, and this AP has no trusted SSH identity",
+            )
         elif _has_active_deployment(db, ap.id):
             failure = PreviewFailure("deployment_in_progress", "access point is already in an active deployment")
         else:

@@ -202,14 +202,26 @@ def _default_ssid_state(name: str) -> dict[str, Any]:
         "auth_server": None,
         "deny_inter_user_bridging": False,
         "deny_local_routing": False,
+        "mac_authentication": False,
+        "advertise_ap_name": False,
+        "dynamic_multicast_optimization": False,
+        "deny_intra_vlan": False,
+        "inactivity_timeout": None,
         "has_passphrase": False,
     }
 
 
 def _security_from_opmode(value: str) -> str:
     normalized = value.strip().casefold()
-    if normalized in {"open", "opensystem", "wpa3-open", "enhanced-open"}:
-        return "open"
+    # Exact words first: an AP-325 (AOS 10.4.1.9) stores exactly these, and WPA3 must not be read as WPA2 (or Enhanced Open as open).
+    exact = {
+        "opensystem": "open", "open": "open", "wpa3-open": "open",
+        "enhanced-open": "enhanced-open",
+        "wpa3-sae-aes": "wpa3-personal",
+        "wpa2-psk-aes,wpa3-sae-aes": "wpa2-wpa3-personal", "wpa3-sae-aes,wpa2-psk-aes": "wpa2-wpa3-personal",
+    }
+    if normalized in exact:
+        return exact[normalized]
     if "psk" in normalized or "sae" in normalized:
         return "wpa2-personal"
     if normalized in {"wpa2-aes", "wpa-aes", "dynamic-wep"} or "802.1x" in normalized:
@@ -233,6 +245,7 @@ def parse_ssid_profiles(config: str) -> list[dict[str, Any]]:
         "max-clients-threshold", "dot11k", "dot11v", "dot11r", "mdid", "auth-server",
         "deny-inter-user-bridging", "deny-local-routing", "captive-portal", "utf8", "index",
         "inactivity-timeout", "dmo-channel-utilization-threshold", "local-probe-req-thresh",
+        "mac-authentication", "advertise-ap-name", "dynamic-multicast-optimization", "deny-intra-vlan-traffic", "max-authentication-failures",
     }
 
     def flush() -> None:
@@ -320,6 +333,16 @@ def parse_ssid_profiles(config: str) -> list[dict[str, Any]]:
             current["deny_local_routing"] = True
         elif lower == "no deny-local-routing":
             current["deny_local_routing"] = False
+        elif lower == "mac-authentication":
+            current["mac_authentication"] = True
+        elif lower == "advertise-ap-name":
+            current["advertise_ap_name"] = True
+        elif lower == "dynamic-multicast-optimization":
+            current["dynamic_multicast_optimization"] = True
+        elif lower == "deny-intra-vlan-traffic":
+            current["deny_intra_vlan"] = True
+        elif match := re.match(r"inactivity-timeout\s+(\d+)$", stripped, re.IGNORECASE):
+            current["inactivity_timeout"] = int(match.group(1))
     flush()
 
     seen: set[str] = set()
@@ -351,6 +374,9 @@ def parse_wlans(config: str) -> list[dict[str, Any]]:
                     "open": "Open",
                     "wpa2-personal": "WPA2-Personal",
                     "wpa2-enterprise": "WPA2-Enterprise",
+                    "wpa3-personal": "WPA3-Personal",
+                    "wpa2-wpa3-personal": "WPA2/WPA3-Personal",
+                    "enhanced-open": "Enhanced Open (OWE)",
                 }.get(str(profile["security_mode"]), str(profile["security_mode"])),
                 "enabled": profile["enabled"],
                 "band": profile["rf_band"],

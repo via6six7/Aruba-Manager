@@ -13,7 +13,8 @@ which was extracted verbatim from a real ``show ?`` paste (name plus the AP's ow
 gave one), so it contains nothing that was not printed by the AP.
 
 Nothing here is copied from Aruba/HPE documentation. Samples come only from real captures with identifying values
-and every secret replaced. No change-making command is documented as something this application runs.
+and every secret replaced. A change-making command is documented only where this application itself sends it, with the syntax
+that was written to, read back from and removed again on a real AP-325 (see the "x-" entries and the settings guide).
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-CONTENT_VERSION = "2026.11.21.1"
+CONTENT_VERSION = "2026.11.22.2"
 
 LEVELS = [
     {"key": "observed", "label": "Seen on your AP", "meaning": "Output of this command was captured from a real access point in this project. This is the strongest evidence available; it still covers only the models and firmware listed."},
@@ -37,7 +38,7 @@ KINDS = [
     {"key": "concept", "label": "Config syntax"},
     {"key": "troubleshooting", "label": "Troubleshooting"},
 ]
-VALID_PAGES = {"dashboard", "aps", "sites", "security", "netsvc", "guests", "platforms", "wireless", "deployments", "compliance", "credentials", "backups", "diagnostics", "jobs", "audit", "help"}
+VALID_PAGES = {"dashboard", "aps", "sites", "security", "netsvc", "clusters", "guests", "platforms", "wireless", "deployments", "compliance", "credentials", "backups", "diagnostics", "jobs", "audit", "help"}
 
 _SEEN_A = "AP-325 on Instant 8.10.0.24 (a one-AP cluster's conductor)"
 _SEEN_B = "AP-325 on AOS 10.4.1.9 LSR (factory-fresh, over the console)"
@@ -105,7 +106,8 @@ _GUIDES = [
        "Backup: show running-config. Support bundle (snapshot): show version, about, summary, aps, ap-env, swarm state, clock, cpu, memory, image, fault, config-status, radio-mode-history, network, ip interface brief, country-codes. Full bundle adds show tech-support and show tech-support supplemental.",
        "Live readings (Refresh from AP on the Security, Network Services and Guests & Clients pages): show summary and show clients, on demand. show summary is also read at every discovery.",
        "Over SSH the manager also sends the session setting 'no paging' first so long output is not held at a --More-- prompt; a refusal is ignored (the AOS 10.4.1.9 console answers '% Parse error').",
-       "Changes (a WLAN profile) are made through a separate, typed deployment path that backs up, tries a canary first, verifies and can roll back. The API accepts profile names and structured values, never a command string."],
+       "Changes (a WLAN profile) are made through a separate, typed deployment path that backs up, tries a canary first, verifies and can roll back. The API accepts profile names and structured values, never a command string.",
+       "Beyond reading, this application sends configuration only when you press Apply on a settings change, a wireless profile deployment, a rollback or an undo, and only lines it generated from validated values (see Editing settings on an access point). Commands are never typed by a caller."],
       category="Safety", verification="manager", tags=["commands", "read-only", "what does it run", "safety", "ssh", "rest"], related=["c-no-paging", "g-bundles", "g-deployments"],
       evidence="From the discovery and diagnostics command lists in this application's code."),
     E("g-backups", "guide", "Backups: manual, scheduled and before changes", "Encrypted copies of each AP's running configuration, with retention and a schedule.",
@@ -378,20 +380,23 @@ _EXPECTED = [
       category="Config syntax", verification="observed", evidence="Block seen in the running configuration of an AP-325 (AOS 10.4.1.9) in factory defaults; auth-related lines not present there.", platforms=[_SEEN_B],
       tags=["ssid", "wlan", "opmode", "wpa2", "802.1x", "mac authentication", "profile", "opensystem"], related=["g-security-pages", "x-auth-server", "c-running-config"], app_link=link("security", "Open Security"),
       example="wlan ssid-profile SetMeUp\n enable\n index 0\n type employee\n essid SetMeUp$APMAC3\n opmode opensystem\n vlan guest\n rf-band 2.4\n captive-portal disable\n max-clients-threshold 64"),
-    E("x-auth-server", "concept", "wlan auth-server (RADIUS and similar)", "An authentication server definition an SSID can use.",
-      ["Expected as a block headed 'wlan auth-server <name>' with ip, port, acctport, key and nas-ip lines. The key is a shared secret and is never displayed.",
-       "A real show summary on AOS 10.4.1.9 listed an internal RADIUS server (name, IP, port, key) in a table, which supports that such servers exist, but not the configuration spelling."],
-      category="Config syntax", verification="expected", evidence="Published Instant syntax as understood; a RADIUS Servers table was seen in show summary, the configuration block was not.", tags=["radius", "auth server", "aaa", "shared secret", "802.1x"], related=["x-ssid-profile", "g-security-pages", "c-summary"], app_link=link("security", "Open Security")),
+    E("x-auth-server", "concept", "wlan auth-server (RADIUS and similar)", "An authentication server definition an SSID can use; the AP does not check that an SSID names one that exists.",
+      ["Seen on a real AP-325 as a block headed 'wlan auth-server <name>' with ip, port, acctport and key lines. The key is a shared secret and is never displayed.",
+       "An SSID refers to a server with 'auth-server <name>'. The AP accepts a name that does not exist (a WPA2-Enterprise SSID pointing at a missing server was committed and read back as written), so this application checks the name against the AP's configuration before it sends anything. The AP's built-in server is called InternalServer and has no 'wlan auth-server' block."],
+      category="Config syntax", verification="observed", evidence="Block written to and read back from an AP-325 on AOS 10.4.1.10 on 2026-11-22.", platforms=[_SEEN_B], tags=["radius", "auth server", "aaa", "shared secret", "802.1x"], related=["x-ssid-profile", "g-security-pages"], app_link=link("netsvc", "Open Network Services"),
+      example="wlan auth-server RadTest\n ip 198.51.100.10\n port 1812\n acctport 1813\n key <secret>"),
     E("x-access-rule", "concept", "wlan access-rule (roles and firewall rules)", "Ordered rules that permit or deny traffic for a role or SSID.",
       ["Confirmed on a real factory configuration: blocks headed 'wlan access-rule <name>' with an 'index' line and 'rule <src> <dst> match <protocol> <port> <port> permit|deny' lines. Three were present: the factory SSID's, the default wired port's and a wired SSID's.",
        "Order matters: the first match wins. Protocols appear as numbers (6, 17) in one block and as names (tcp, udp) in another."],
       category="Config syntax", verification="observed", evidence="Blocks seen in the running configuration of an AP-325 (AOS 10.4.1.9) in factory defaults.", platforms=[_SEEN_B],
       tags=["role", "access rule", "firewall", "acl", "permit", "deny"], related=["g-security-pages", "x-ssid-profile"], app_link=link("security", "Open Security"),
       example="wlan access-rule SetMeUp\n index 0\n rule masterip 0.0.0.0 match 6 80 80 permit\n rule any any match 17 67 68 permit\n rule any any match 17 53 53 permit"),
-    E("x-snmp", "concept", "snmp-server (SNMP v1/v2c/v3)", "Community strings, trap hosts and SNMPv3 users.",
-      ["Expected as single lines: 'snmp-server community ...', 'snmp-server host <ip> <version> ...', 'snmp-server user <name> ...', 'snmp-server engine-id ...'. Community strings and SNMPv3 passphrases are secrets and are masked everywhere here.",
-       "snmp is also in the AP's own show ? list, so a show command for it exists; its output has not been seen."],
-      category="Config syntax", verification="expected", evidence="Published Instant syntax as understood; 'snmp' seen in show ?; output unseen.", tags=["snmp", "community", "trap", "v3", "monitoring"], related=["g-security-pages", "c-listed-snmp"], app_link=link("netsvc", "Open Network Services")),
+    E("x-snmp", "concept", "snmp-server (communities, trap hosts, v3 users)", "Three kinds of line; the AP keeps community strings and SNMPv3 passwords only as one-way hashes.",
+      ["'snmp-server community <name>' is stored as 'snmp-server community <64 hex characters>': a hash. The name cannot be read back, so the manager can add and remove a community but cannot show it, restore it or confirm a particular name (it checks the count). 'no snmp-server community <name>' removes it.",
+       "'snmp-server host <address> version 2c <community>' is stored with the community in CLEAR. Removing it needs the full form, 'no snmp-server host <address> version 2c <community>'; shorter forms answer '% Incomplete command.' This application masks that community everywhere it shows or logs a line.",
+       "'snmp-server user <name> sha <auth password> aes <privacy password>' is stored as '<name> SHA <48 hex> AES <48 hex>'. 'no snmp-server user <name>' removes it. Only SHA and AES were checked; v1 and v3 trap hosts were not."],
+      category="Config syntax", verification="observed", evidence="Each form written to, read back from and removed on an AP-325 on AOS 10.4.1.9 on 2026-11-22.", platforms=[_SEEN_B], tags=["snmp", "community", "trap", "v3", "monitoring", "hash"], related=["g-settings-editor", "c-listed-snmp"], app_link=link("netsvc", "Open Network Services"),
+      example="snmp-server host 198.51.100.60 version 2c <community in clear>\nsnmp-server user monitor SHA <48 hex> AES <48 hex>\nsnmp-server community <64 hex>"),
     E("x-syslog", "concept", "syslog-level (log verbosity)", "How verbose each log category is; the configuration spelling is confirmed.",
       ["Confirmed on a real factory configuration: one top-level line per category, written 'syslog-level <level> <category>' (level first, then category), for ap-debug, network, security, system, user, user-debug and wireless, all at 'warn'.",
        "show summary on the same AP showed 'Syslog Level :warn' and three 'Syslog Server :0.0.0.0' slots (0.0.0.0 = unset). The AP's own help describes syslog-level as 'emergency/alert/critical/error/warning/notice/info/debug'.",
@@ -399,12 +404,16 @@ _EXPECTED = [
       category="Config syntax", verification="observed", evidence="Lines seen in the running configuration and show summary of an AP-325 (AOS 10.4.1.9) in factory defaults.", platforms=[_SEEN_B],
       tags=["syslog", "logging", "log level", "siem", "warn"], related=["g-security-pages", "c-listed-syslog-level", "c-summary", "x-syslog-server"], app_link=link("netsvc", "Open Network Services"),
       example="syslog-level warn ap-debug\nsyslog-level warn network\nsyslog-level warn security"),
-    E("x-syslog-server", "concept", "syslog-server (where logs are sent)", "A log destination; its configuration spelling has not been seen.",
-      ["Expected as 'syslog-server <ip>' and 'syslog-facility ...' lines. None was set on the AP that was captured, so only the three unset 'Syslog Server :0.0.0.0' slots of show summary have been seen."],
-      category="Config syntax", verification="expected", evidence="Published Instant syntax as understood; not present in the captured configuration.", tags=["syslog", "syslog server", "logging", "facility", "siem"], related=["x-syslog", "g-security-pages"], app_link=link("netsvc", "Open Network Services")),
-    E("x-proxy", "concept", "proxy (HTTP proxy)", "A proxy the AP uses to reach cloud services.",
-      ["Expected as 'proxy server <host> <port> ...' and exception lines. Credentials, if any, are masked here. Not seen on a real AP."],
-      category="Config syntax", verification="expected", evidence="Published Instant syntax as understood; not seen.", tags=["proxy", "http proxy", "cloud", "egress"], related=["g-security-pages"], app_link=link("netsvc", "Open Network Services")),
+    E("x-syslog-server", "concept", "syslog-server (where logs are sent)", "One log destination: a second one replaces the first.",
+      ["'syslog-server <address>' is stored with two trailing spaces. The AP keeps ONE server: writing a second replaces the first. 'no syslog-server' takes NO argument; giving it one is '% Parse error'.",
+       "Levels are separate: 'syslog-level <level> <category>' (see syslog-level). The levels emerg, alert, crit, err, warning, notice, info and debug are all accepted and stored as emergency, alert, critical, error, warn, notice, info and debug."],
+      category="Config syntax", verification="observed", evidence="Written to, read back from and removed on an AP-325 on AOS 10.4.1.9 on 2026-11-22.", platforms=[_SEEN_B], tags=["syslog", "logging", "log server"], related=["x-syslog", "g-settings-editor"], app_link=link("netsvc", "Open Network Services"),
+      example="syslog-server 198.51.100.21  \nsyslog-level warn user\nsyslog-level notice network"),
+    E("x-proxy", "concept", "proxy (HTTP proxy)", "A proxy the AP uses to reach the internet; any number of bypass hosts.",
+      ["'proxy server <host> <port>' sets it and 'no proxy server' removes it. 'proxy exception <host>' adds a bypass host (several are kept) and 'no proxy exception <host>' removes that one.",
+       "Proxy login credentials were not tried, so this application does not offer them."],
+      category="Config syntax", verification="observed", evidence="Written to, read back from and removed on an AP-325 on AOS 10.4.1.9 on 2026-11-22.", platforms=[_SEEN_B], tags=["proxy", "http proxy", "exception", "bypass"], related=["g-settings-editor"], app_link=link("netsvc", "Open Network Services"),
+      example="proxy server proxy.example.net 8080\nproxy exception 198.51.100.30\nproxy exception 198.51.100.31"),
 ]
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -544,7 +553,68 @@ def _listed_entries() -> list[dict[str, Any]]:
     return entries
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# v0.1.5.2-alpha.7: editing settings, WPA3 and the other new SSID options, clusters
+# ---------------------------------------------------------------------------------------------------------------
+_ALPHA7 = [
+    E("g-settings-editor", "guide", "Editing settings on an access point", "NTP, syslog, proxy, SNMP, time zone, login banner, AP name, LEDs and Telnet, each previewed, verified and undoable.",
+      ["Open Network Services, pick an access point and press Edit on a card. You type values; the page never types a command. Each value is checked against a small grammar (for example a host name or IPv4 address, a port 1 to 65535), the AP commands are generated from it, and Preview shows exactly what would be sent with every secret hidden.",
+       "Apply sends one transaction to the AP (configure terminal, the lines, end, commit apply). The first line the AP refuses stops it BEFORE the commit, so nothing is half-applied. A backup is taken before and after, the configuration is read back from the AP and compared with what you asked for, and a change that does not match is rolled back.",
+       "Several access points can be chosen: the first is the canary, the others follow one at a time, and the first one that does not end up exactly as asked stops the batch. An AP name can only be set for one AP (names must differ).",
+       "Undo puts back the values the change replaced, from the backup taken just before it. Two things cannot be restored because the AP stores them as one-way hashes: SNMP community strings and SNMPv3 passwords. The preview says so and asks you to confirm before it removes one.",
+       "The AP keeps ONE NTP server and ONE syslog server (a second replaces the first). The syntax used is exactly what was written to, read back from and removed on an AP-325 on AOS 10.4.1.9; on other models the read-back decides, and a mismatch is rolled back.",
+       "Writes use SSH, so the AP needs a trusted SSH identity, and the same platform rules as SSID deployments apply (an AOS 10 AP is writable only on the model and release pairs that were tested)."],
+      category="Safety", verification="manager", evidence="Every setting was written to, read back from and removed on an AP-325 (AOS 10.4.1.9) on 2026-11-22; the transaction logic runs against an imitation AP in the tests.", tags=["edit", "settings", "ntp", "syslog", "snmp", "proxy", "timezone", "banner", "led", "telnet", "undo", "canary", "rollback"],
+      related=["x-snmp", "x-syslog-server", "x-proxy", "x-ntp-server", "x-clock-timezone", "x-banner", "x-ap-options", "t-settings-rolled-back", "g-compat"], app_link=link("netsvc", "Open Network Services")),
+    E("g-wpa3", "guide", "WPA3, Enhanced Open and the open-network fallback", "Three new security modes and five new SSID options, all verified by reading the AP back.",
+      ["Wireless Profiles now offer WPA3-Personal (SAE), WPA2 + WPA3-Personal (transition) and Enhanced Open (OWE), plus MAC authentication, advertise AP name, dynamic multicast optimization, deny intra-VLAN traffic and an inactivity timeout.",
+       "A real AP-325 (AOS 10.4.1.9) accepts ANY security word without complaint and stores one it does not know ('wpa3', for example) as 'opensystem': an OPEN network. That is why the manager sends only the exact words that were seen stored as written (wpa3-sae-aes, wpa2-psk-aes,wpa3-sae-aes, enhanced-open) and compares the read-back strictly: an SSID that came out open when it should not have is a failed deployment and is rolled back.",
+       "These modes and options are written over SSH only; an AP that is reached over REST is switched to SSH for them if it has a trusted SSH identity, and the deployment is refused otherwise. WPA3 on Instant 8 has not been tried by this project: the read-back is the safety net.",
+       "An option the profile leaves off is not part of the profile's state, so profiles saved before these options existed keep their identity and are not reported as drifted."],
+      category="Safety", verification="manager", evidence="Written to, read back from and removed on an AP-325 on AOS 10.4.1.9 on 2026-11-22.", tags=["wpa3", "sae", "owe", "enhanced open", "transition", "mac authentication", "open network", "opmode", "wireless"],
+      related=["x-opmode", "x-ssid-options", "g-deployments", "g-aos10-local"], app_link=link("wireless", "Open Wireless Profiles")),
+    E("g-clusters", "guide", "Clusters", "Access points grouped by the conductor each one reports; read-only.",
+      ["The Clusters page groups access points by the conductor address in each AP's latest `show summary` reading. An AP is the conductor when the conductor address it reports is its own, and a member otherwise. Use Read all access points to refresh the readings.",
+       "Findings are the AP's own wording: Configuration Dirty, Cluster-Security DTLS disabled, Allow New APs, how many times the conductor role moved, and a different manager (Managed Via). Nothing is guessed: an AP that reported no conductor is shown on its own, and an AP whose summary has not been read is listed apart.",
+       "In an Instant cluster the configuration is shared, so settings changed on the conductor apply to the cluster. Joining, leaving and re-electing a conductor are not offered: those commands have not been checked on hardware, and two factory AP-325s did not join each other by themselves."],
+      category="Using the app", verification="manager", evidence="The summary labels were seen on a real AP-325; a member's output has not been captured, so the member side follows the documented meaning of the same labels.", tags=["cluster", "conductor", "member", "swarm", "virtual controller", "vc"],
+      related=["g-settings-editor", "c-summary"], app_link=link("clusters", "Open Clusters")),
+    E("t-settings-rolled-back", "troubleshooting", "A settings change was rolled back or stopped", "Read the per-AP result: it says which line the AP refused or which value did not match.",
+      ["'Failed - nothing committed': the AP refused a line ('% Parse error', 'Incomplete command' ...) and the transaction was abandoned before the commit. The AP is unchanged.",
+       "'Did not verify - rolled back': the AP accepted the commands but its configuration afterwards did not match (some values are silently ignored or changed by the AP). The earlier values were put back and read back again; the result shows the difference.",
+       "'Did not verify - could NOT be rolled back': the AP did not return to its earlier state. Nothing further is attempted; the backup taken just before is named in the result so the old configuration can be restored from the Backups page.",
+       "'Not allowed on this AP': the platform is not enabled for writes, or the AP has no trusted SSH identity. 'Not attempted': an earlier AP in the batch did not end as asked, so the rest were left alone."],
+      category="Safety", verification="manager", evidence="Each outcome is covered by tests against an imitation AP that ignores, refuses or drops commands.", tags=["rollback", "rolled back", "settings", "verify", "parse error", "canary", "failed"],
+      related=["g-settings-editor", "g-backups", "g-jobs"], app_link=link("jobs", "Open Jobs")),
+    E("x-ntp-server", "concept", "ntp-server", "One NTP server; writing another replaces it.",
+      ["'ntp-server <host or address>' is stored as written; 'no ntp-server' removes it and takes NO argument (giving one is '% Parse error')."],
+      category="Config syntax", verification="observed", evidence="Written to, read back from and removed on an AP-325 on AOS 10.4.1.9 on 2026-11-22.", platforms=[_SEEN_B], tags=["ntp", "time", "clock"], related=["g-settings-editor", "x-clock-timezone"], app_link=link("netsvc", "Open Network Services"),
+      example="ntp-server 198.51.100.11"),
+    E("x-clock-timezone", "concept", "clock timezone", "A name and an offset from UTC; the factory value is 'none 00 00'.",
+      ["'clock timezone <name> <hours> <minutes>' is stored with zero padding ('clock timezone Pacific -08 00'). Daylight-saving rules ('clock summer-time') are listed by the AP but this application does not edit them."],
+      category="Config syntax", verification="observed", evidence="Written to and read back from an AP-325 on AOS 10.4.1.9 on 2026-11-22; the factory line is in the captured running configuration.", platforms=[_SEEN_B], tags=["timezone", "clock", "utc", "offset"], related=["g-settings-editor", "x-ntp-server"], app_link=link("netsvc", "Open Network Services"),
+      example="clock timezone none 00 00\nclock timezone Pacific -08 00"),
+    E("x-banner", "concept", "banner motd", "A one-line login banner.",
+      ["'banner motd \"<text>\"' is stored with the quotes; 'no banner motd' removes it. The AP allows up to 16 lines of 255 characters; this application edits one line of plain ASCII without double quotes."],
+      category="Config syntax", verification="observed", evidence="Written to, read back from and removed on an AP-325 on AOS 10.4.1.9 on 2026-11-22.", platforms=[_SEEN_B], tags=["banner", "motd", "login message"], related=["g-settings-editor"], app_link=link("netsvc", "Open Network Services"),
+      example="banner motd \"Authorized use only\""),
+    E("x-ap-options", "concept", "name, led-off, telnet-server", "Per-AP options: its name, the LEDs and the Telnet server.",
+      ["'name <text>' sets the AP's name (there is no 'no name': write the old name back). 'led-off' and 'telnet-server' are bare words; 'no led-off' and 'no telnet-server' undo them. Telnet sends the management password in clear text; this manager only uses SSH."],
+      category="Config syntax", verification="observed", evidence="Written to, read back from and removed on an AP-325 on AOS 10.4.1.9 on 2026-11-22.", platforms=[_SEEN_B], tags=["name", "led", "telnet", "hostname"], related=["g-settings-editor"], app_link=link("netsvc", "Open Network Services"),
+      example="name Lobby-1\nled-off\ntelnet-server"),
+    E("x-opmode", "concept", "opmode (SSID security mode)", "The AP accepts any word and stores an unknown one as an open network.",
+      ["Stored as written: opensystem, wpa2-aes (WPA2-Enterprise), wpa2-psk-aes, wpa3-sae-aes, 'wpa2-psk-aes,wpa3-sae-aes' (transition) and enhanced-open. The CLI's '?' does not list the values.",
+       "An invalid value ('wpa3') was ACCEPTED at commit and stored as 'opensystem'. Never rely on the AP to reject a bad security mode: compare what it stored."],
+      category="Config syntax", verification="observed", evidence="Each value committed and read back on an AP-325 on AOS 10.4.1.9 on 2026-11-22.", platforms=[_SEEN_B], tags=["opmode", "wpa3", "sae", "owe", "open", "security mode"], related=["g-wpa3", "x-ssid-profile"], app_link=link("wireless", "Open Wireless Profiles"),
+      example="opmode wpa3-sae-aes\nopmode wpa2-psk-aes,wpa3-sae-aes\nopmode enhanced-open"),
+    E("x-ssid-options", "concept", "SSID options: mac-authentication and friends", "Bare words that switch an option on; 'no <word>' switches it off.",
+      ["mac-authentication, advertise-ap-name, dynamic-multicast-optimization and deny-intra-vlan-traffic take no argument and are printed only while on. 'inactivity-timeout <60-86400>' is printed while set; 'no inactivity-timeout' removes it. 'max-authentication-failures <n>' exists but 'no max-authentication-failures' is '% Parse error', so this application does not manage it."],
+      category="Config syntax", verification="observed", evidence="Written to, read back from and removed on an AP-325 on AOS 10.4.1.9 on 2026-11-22.", platforms=[_SEEN_B], tags=["mac authentication", "dmo", "multicast", "intra vlan", "inactivity", "advertise ap name"], related=["g-wpa3", "x-ssid-profile"], app_link=link("wireless", "Open Wireless Profiles"),
+      example="wlan ssid-profile Corp\n opmode wpa3-sae-aes\n mac-authentication\n inactivity-timeout 900\n deny-intra-vlan-traffic\n dynamic-multicast-optimization\n advertise-ap-name"),
+]
+
+
 @lru_cache(maxsize=1)
 def build_help() -> dict[str, Any]:
-    entries = _GUIDES + _TROUBLE + _OBSERVED + _OBSERVED_2 + _OBSERVED_3 + _EXPECTED + _RECIPES + _listed_entries()
+    entries = _GUIDES + _TROUBLE + _OBSERVED + _OBSERVED_2 + _OBSERVED_3 + _ALPHA7 + _EXPECTED + _RECIPES + _listed_entries()
     return {"version": CONTENT_VERSION, "levels": LEVELS, "kinds": KINDS, "entries": entries}

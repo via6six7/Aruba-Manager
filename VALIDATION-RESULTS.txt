@@ -1,10 +1,23 @@
-ARUBA MANAGER v0.1.5.2-alpha.6 VALIDATION RESULTS
+ARUBA MANAGER v0.1.5.2-alpha.7 VALIDATION RESULTS
 Generated: 2026-11-22
 Embedded application: v0.1.4.5 (release number unchanged; application source changed substantially)
 Built on: v0.1.5.1-alpha.2 (web GUI freeze fix), which this package keeps.
-Supersedes v0.1.5.2-alpha.1 to -alpha.5, which should not be installed (see the real access point and Proxmox sections below).
+Supersedes v0.1.5.2-alpha.1 to -alpha.6, which should not be installed (see the real access point and Proxmox sections below).
 
 PASSED
+- alpha.7 (editable settings, WPA3 and options, clusters): the lab AP-325 (AOS 10.4.1.9) was written to, read back and returned to its saved baseline (an
+  identical configuration diff each time) for: name, time zone, banner, Telnet, LEDs, an SNMP v2c trap host and an SNMPv3 user, NTP, syslog (server and all
+  eight levels), proxy and exceptions, an SSID in WPA3-Personal, transition and Enhanced Open with MAC authentication, advertise-AP-name, dynamic multicast
+  optimization, deny-intra-VLAN and an inactivity timeout. Findings from that: the AP keeps one NTP and one syslog server; an unknown security mode ("wpa3")
+  is accepted and stored as an OPEN network; communities and v3 passwords are hashed; removal syntax differs per setting. The application's settings engine,
+  job, API and pages were then built from those captures and run against an in-process imitation AP and a stateful imitation over real SSH:
+    * real-stack run on PostgreSQL with the worker container (25/25 checks): jobs CHECK constraint, migration 0010 on PostgreSQL, apply/verify/undo over real SSH,
+      a silently ignored value rolled back (job failed, attempts 1), a refused line left nothing committed, SNMP secrets in no response, job, audit event or
+      error and absent from the finished job's payload, a WPA3 profile stored and switched to Enhanced Open, every new endpoint needs a login
+    * 15 deliberate mutations of the new code (verification skipped, abort-on-refusal removed, newline guard, secret masking, stop-after-failure, acknowledgement,
+      busy check, secrets kept after the job ...) were each caught
+    * a real masking gap was found and fixed by these tests: an SNMP trap host's community (printed in clear by the AP) could appear in backup diffs and in the
+      audit record of a backup change
 - alpha.6 pages (Add site wizard with a floor plan, the Guests & Clients overview, the SSH dialog, the wireless option explanations, the empty-floor upload prompt) were driven in
   the headless browser with stubbed API data and the REAL page scripts, and their counting and rules are tested under node and pytest; none of them has been seen on a real VM yet.
 - the packaged alpha.4 application on a REAL Proxmox VE 9.2.3 VM against THREE REAL AP-325s (10.4.1.10 and two on 10.4.1.9), after the lab network was
@@ -47,21 +60,21 @@ PASSED
 - go vet ./... for linux/amd64, windows/amd64 and windows/arm64 (Go 1.27.3)
 - go test ./... on linux/amd64: 72 Go test functions, all passing (they verify the application source against its manifest)
 - Windows AMD64 and ARM64 executables rebuilt with Go 1.27.3 (-trimpath -buildvcs=false -s -w -H=windowsgui,
-  main.version=0.1.5.2-alpha.6, main.commit=packaged-prebuilt): PE machine 0x8664 / 0xAA64, GUI subsystem; a second build from the
+  main.version=0.1.5.2-alpha.7, main.commit=packaged-prebuilt): PE machine 0x8664 / 0xAA64, GUI subsystem; a second build from the
   same source is bit-identical; each executable contains the new version string and no trace of the old one
-- application tests (scripts/verify.sh steps, run through an equivalent environment): 482 pytest passed, including
+- application tests (scripts/verify.sh steps, run through an equivalent environment): 664 pytest passed, including
     backups/scheduler/off-host copies, diff, identity parsing against the real AP-325 captures, diagnostics collector against an
     in-process SSH server imitating an Aruba CLI, sites/floor plans API, the heat-map maths (run under node against hand-computed
     values), the security/network-config analysis, live-reading parsers, the help content and search (under node), and static-asset
     and Content-Security-Policy guards; Python compileall; node --check of every browser script; bash -n of every script
 - mutation checks: deliberately broken copies of the scheduler/diff, collector, masking, API permission, RF maths, analysis, parser and
   search code were each caught by at least one test (several gaps found this way were fixed before packaging)
-- headless-browser run of the REAL web GUI scripts with stubbed API data: 46 scenarios (dashboard, backups, diagnostics, sites and
-  floor editor with drawing/scale/save, security, network services, guests and clients, help), zero JavaScript errors, no secret value
+- headless-browser run of the REAL web GUI scripts with stubbed API data: 51 scenarios (dashboard, backups, diagnostics, sites and
+  floor editor with drawing/scale/save, security, network services and the settings editor, clusters, guests and clients, help), zero JavaScript errors, no secret value
   present in any rendered page, viewer role read-only
 - real-stack Docker tests on PostgreSQL with a worker container (derived image = the existing application image with this
   package's application/ and alembic/ copied over it), each upgrading a database that held legacy backups made by the previous code:
-    * migration chain 0003 -> 0004 -> 0005 -> 0006 -> 0007 -> 0008 applied
+    * migration chain 0003 -> 0004 -> 0005 -> 0006 -> 0007 -> 0008 -> 0009 -> 0010 applied
     * diagnostics: 16/16 checks (real SSH from the worker to an imitation CLI, 2 MiB of prompt-lookalike output intact, masking,
       raw/masked downloads audited, retention)
     * sites and maps: 19/19 (3 MiB plan through the real HTTPS server, byte-identical round trip, size limits, revision guard,
@@ -73,13 +86,13 @@ PASSED
       a different host key refused, a new backup labelled and copied off-host
     No traceback in the API or worker logs in the migration, sites, help, diagnostics and live-reading runs. The SFTP run logs exactly
     two, for the two jobs it fails on purpose (wrong password, wrong host key); the worker logs any failed job with its traceback.
-- application source manifest (177 listed files), archive (178 with the manifest) and fingerprints regenerated and verified by the packaging tools
+- application source manifest (197 listed files), archive (198 with the manifest) and fingerprints regenerated and verified by the packaging tools
 - the finished archives were extracted fresh into empty directories and checked: the .tar.gz, the .zip and the source tree are
-  byte-identical (233 files, script permissions kept); the packaging tools report every list, the application archive and both
-  fingerprints as matching; the embedded application archive's 177 manifest entries verify and the full application test suite
-  (482 tests) passes when run from that extraction, which is exactly what the VM builds from
+  byte-identical (253 files, script permissions kept); the packaging tools report every list, the application archive and both
+  fingerprints as matching; the embedded application archive's 197 manifest entries verify and the full application test suite
+  (664 tests) passes when run from that extraction, which is exactly what the VM builds from
 - on a Windows workstation, from the extracted ZIP under a 185-character root (the longest packaged file path was then 258 characters):
-  Verify-Package.ps1 verified 232 files with no unmanifested files. Windows PowerShell 5.1 cannot open a path of 260 characters or
+  Verify-Package.ps1 verified 252 files with no unmanifested files. Windows PowerShell 5.1 cannot open a path of 260 characters or
   more: a first attempt with a longer root failed with "Missing" for files that were present, so extract to a short folder such as
   C:\ArubaManager;
   the launcher's own Get-SourceFingerprint function reproduces the stamped fingerprint for both architectures (so the prebuilt
@@ -87,8 +100,10 @@ PASSED
   Unix-only by design), 0 failed
 
 NOT PERFORMED
-- a live Proxmox install of THIS package (alpha.6); alpha.2 was installed (see above) and the installer logic is unchanged, but this
+- a live Proxmox install of THIS package (alpha.7); alpha.2 was installed (see above) and the installer logic is unchanged, but this
   application has not yet run on a VM against real APs
+- settings editing, WPA3 and the new SSID options on anything but the one AP-325 above (no Instant 8 AP, no AP-315, no other AOS 10 release), a cluster MEMBER's output,
+  joining/leaving a cluster, SNMP v1/v3 trap hosts and proxy credentials (not offered because not tried)
 - anything on an AP-315 (not seen on AOS 10 or Instant), a fleet deployment to several real APs, WPA2-Enterprise or 802.11r on a real AP, REST on a real AP
 - a real NAS for off-host copies; a multi-AP Instant cluster; an AP-315 or AP-535
 - running configurations with an auth server, SNMP or an HTTP proxy configured (those stanzas use documented names tested on synthetic

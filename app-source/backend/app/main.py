@@ -58,6 +58,7 @@ from app.schemas import (
     BackupOut,
     CredentialProfileCreate,
     CredentialRevealRequest,
+    SettingsChangeRequest,
     CredentialProfileOut,
     DashboardOut,
     DeploymentCreate,
@@ -97,6 +98,8 @@ from app.services import exports as export_service
 from app.services.backup_history import backup_status_rows, backup_summary, get_policy
 from app.services.config_text import diff_configs
 from app.services import floorplans as fp
+from app.services import ap_settings, settings_jobs
+from app.services.clusters import build_clusters
 from app.services.netconfig import analyze as analyze_netconfig
 from app.services.help_content import build_help
 from app.services.observations import load_observations
@@ -1851,6 +1854,68 @@ def read_network_config(ap_id: str, _: AuthContext = Depends(require_admin), db:
         "backup": {"id": backup.id, "created_at": backup.created_at, "change_source": backup.change_source, "reason": backup.reason},
         "analysis": analyze_netconfig(configuration),
     }
+
+
+@app.get("/api/v1/clusters")
+def read_clusters(_: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    """Access points grouped into clusters by the conductor address each reports (read-only; from the newest `show summary` readings)."""
+    return build_clusters(db)
+
+
+@app.get("/api/v1/settings/catalog")
+def settings_catalog(_: AuthContext = Depends(require_admin)):
+    """What the settings forms are made of (fields, limits, hints)."""
+    return {"groups": ap_settings.catalog(), "max_targets": settings_jobs.MAX_TARGETS}
+
+
+@app.get("/api/v1/aps/{ap_id}/settings")
+def read_ap_settings(ap_id: str, _: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    """The editable settings of one AP as its newest stored backup states them (secrets are never part of it)."""
+    ap = db.get(AccessPoint, ap_id)
+    if not ap:
+        raise HTTPException(status_code=404, detail="access point not found")
+    try:
+        return settings_jobs.current_settings(db, ap)
+    except settings_jobs.SettingsRequestError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message)
+    except Exception:
+        raise HTTPException(status_code=500, detail="the stored backup could not be decrypted or failed its integrity check")
+
+
+@app.post("/api/v1/settings/preview")
+def preview_settings(body: SettingsChangeRequest, _: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    """What a change would send to each AP (secrets masked), without sending anything."""
+    try:
+        return settings_jobs.preview(db, body.group, body.ap_ids, body.values)
+    except settings_jobs.SettingsRequestError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message)
+
+
+@app.post("/api/v1/settings/apply", response_model=JobOut, status_code=202)
+def apply_settings(body: SettingsChangeRequest, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    """Queue a settings change. The first access point listed is the canary: the batch stops at the first one that does not verify."""
+    try:
+        job = settings_jobs.queue_apply(db, group=body.group, ap_ids=body.ap_ids, values=body.values, acknowledge=body.acknowledge, actor=auth.user.id)
+    except settings_jobs.SettingsRequestError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status, detail=exc.message)
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+@app.post("/api/v1/settings/jobs/{job_id}/undo", response_model=JobOut, status_code=202)
+def undo_settings(job_id: str, auth: AuthContext = Depends(require_admin_csrf), db: Session = Depends(get_db)):
+    """Put back the values an earlier settings change replaced, from the backup taken just before it (secrets that the AP keeps only
+    as hashes cannot be restored; the preview and the job result say so)."""
+    try:
+        job = settings_jobs.queue_undo(db, job_id=job_id, actor=auth.user.id)
+    except settings_jobs.SettingsRequestError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status, detail=exc.message)
+    db.commit()
+    db.refresh(job)
+    return job
 
 
 @app.get("/api/v1/audit", response_model=list[AuditEventOut])

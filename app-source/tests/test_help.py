@@ -80,7 +80,7 @@ def test_verification_levels_are_honest():
     assert "Parse error" in BY_ID["c-no-paging"]["example"] and "Incomplete command" in BY_ID["c-uplink"]["example"]   # refusals are evidence too
     # Configuration syntax is "observed" only where that exact spelling appeared in a real running configuration; the rest stays "expected".
     expected_syntax = {e["id"] for e in ENTRIES if e["kind"] == "concept" and e["verification"] == "expected"}
-    assert expected_syntax == {"x-auth-server", "x-snmp", "x-proxy", "x-syslog-server"}, expected_syntax
+    assert expected_syntax == set(), expected_syntax          # every syntax entry now rests on lines a real AP printed
     for e in ENTRIES:
         if e["kind"] == "concept" and e["verification"] == "observed":
             assert e["example"] and e["platforms"], e["id"]               # it must show the real lines it rests on

@@ -9,7 +9,7 @@
  * deliberately careful: "recognised" and "not read yet", never "not configured". Client signal and speed are shown exactly
  * as the AP printed them because their units have not been confirmed.
  */
-const nc = { apId: null, data: null, error: null, obs: null, obsError: null, loadedFor: null, fetchedAt: 0, renderedKey: '', sort: { key: null, dir: 1 }, filter: '', view: ncStoredView() };
+const nc = { apId: null, data: null, error: null, settings: null, settingsError: null, obs: null, obsError: null, loadedFor: null, fetchedAt: 0, renderedKey: '', sort: { key: null, dir: 1 }, filter: '', view: ncStoredView() };
 
 function ncStoredView() {
   try { return window.localStorage.getItem('nc.guests.view') === 'list' ? 'list' : 'overview'; } catch (_) { return 'overview'; }
@@ -59,9 +59,10 @@ function ncFillSelect(select, aps) {
 
 async function ncFetch(force = false) {
   if (!force && nc.loadedFor === nc.apId && Date.now() - nc.fetchedAt < 30000) return;
-  nc.data = nc.error = nc.obs = nc.obsError = null;
-  const [config, observations] = await Promise.allSettled([api(`/api/v1/aps/${nc.apId}/network-config`), api(`/api/v1/aps/${nc.apId}/observations`)]);
+  nc.data = nc.error = nc.settings = nc.settingsError = nc.obs = nc.obsError = null;
+  const [config, observations, settings] = await Promise.allSettled([api(`/api/v1/aps/${nc.apId}/network-config`), api(`/api/v1/aps/${nc.apId}/observations`), api(`/api/v1/aps/${nc.apId}/settings`)]);
   if (config.status === 'fulfilled') nc.data = config.value; else nc.error = config.reason.message;
+  if (settings.status === 'fulfilled') nc.settings = settings.value; else nc.settingsError = settings.reason.message;
   if (observations.status === 'fulfilled') nc.obs = observations.value.observations; else nc.obsError = observations.reason.message;
   nc.loadedFor = nc.apId;
   nc.fetchedAt = Date.now();
@@ -313,7 +314,32 @@ function ncRenderSecurity(body, a, obs) {
   body.append(rules);
 }
 
+/* The editable settings: one card per group with its current value (from the newest backup) and an Edit button. */
+function ncRenderEditable(body) {
+  const panel = ncPanel('Settings you can change', 'Edit this access point', 'Each change is previewed, applied, read back from the AP and rolled back if it does not match. A backup is taken before and after.');
+  if (!nc.settings) { ncEmpty(panel, nc.settingsError || 'The current settings could not be read: take a backup of this access point first.'); body.append(panel); return; }
+  const elig = nc.settings.eligibility || { writable: false, reason: '' };
+  if (!elig.writable) ncEmpty(panel, `Read-only: ${elig.reason}`);
+  const grid = document.createElement('div');
+  grid.className = 'se-cards';
+  SettingsEditor.summaries(nc.settings.settings).forEach((card) => {
+    const item = document.createElement('article');
+    item.className = 'se-card';
+    const title = document.createElement('h3'); title.textContent = card.title;
+    item.append(title);
+    card.lines.forEach((line) => { const p = document.createElement('p'); p.textContent = line; item.append(p); });
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'secondary'; button.textContent = 'Edit...'; button.disabled = !elig.writable;
+    button.addEventListener('click', () => SettingsEditor.open(card.group, nc.apId).catch((error) => showToast(error.message, true)));
+    item.append(button);
+    grid.append(item);
+  });
+  panel.append(grid);
+  body.append(panel);
+}
+
 function ncRenderNetServices(body, a, obs) {
+  ncRenderEditable(body);
   const summary = ncSummary(obs);
   body.append(ncLivePanel('Observed on the AP', 'Time, DNS and addressing', 'As printed by show summary.', summary, (panel, sm) => {
     const rows = ncSettingsRows(sm, ['NTP Server', 'VC IP Address', 'VC Mask', 'VC Gateway', 'VC DNS', 'VC VLAN', 'IP Mode', 'Domain']);

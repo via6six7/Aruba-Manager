@@ -24,3 +24,24 @@ Fourth batch (AP-325 on AOS 10.4.1.9, 2026-11-22): auth_server_stanza.txt is how
 (ip, port, acctport, key; the key value is replaced by a placeholder). ssid_profile_enterprise.txt is the first 14 lines of the WPA2-Enterprise SSID block
 the application deployed to it (opmode wpa2-aes, auth-server RadTest); the rest of that block was not kept. The AP accepted an SSID pointing at a server
 that did not exist, which is why the application now checks.
+
+Batch 5 (2026-11-22, AP-325, AOS 10.4.1.9): settings write / read-back / removal.  settings_as_stored.txt holds the lines as stored.
+  name <text>                       reset by writing the old name (no 'no name')
+  clock timezone <name> <h> <m>     stored zero padded: "-08 00"; factory is "none 00 00"
+  banner motd "<text>"              no banner motd removes
+  telnet-server / led-off           bare words; "no ..." removes
+  snmp-server host A version 2c C   community in CLEAR; removal needs the FULL form (shorter forms: "% Incomplete command.")
+  snmp-server user U sha P aes Q    stored "U SHA <48 hex> AES <48 hex>" (hashed); "no snmp-server user U" removes
+  snmp-server community X           stored as a 64-hex hash; "no snmp-server community X" (plain) removes
+  ntp-server / syslog-server        ONE entry only (a second replaces the first); "no ntp-server" / "no syslog-server" take NO argument
+  syslog-level L C                  emerg alert crit err warning notice info debug -> stored emergency alert critical error warn notice info debug
+  proxy server H P / proxy exception H   several exceptions allowed; "no proxy exception H" removes one
+  opmode: an unknown value (wpa3) was ACCEPTED and stored as "opensystem" (an open network); wpa3-sae-aes, wpa2-psk-aes,wpa3-sae-aes and
+  enhanced-open were stored as written.  '?' does not list opmode values.
+  Uncommitted lines are discarded by "end" (the running-config stayed identical to the baseline).
+
+Batch 6 (2026-11-22, AP-325, AOS 10.4.1.9): SSID with WPA3 and optional options.  ssid_profile_extras.txt is the stanza as stored
+(passphrase zero-filled).  Written in one transaction: opmode wpa3-sae-aes, wpa-passphrase, mac-authentication, advertise-ap-name,
+dynamic-multicast-optimization, deny-intra-vlan-traffic, inactivity-timeout 900, max-authentication-failures 5.  All stored as written; an option
+that is off is simply not printed.  Removal: "no mac-authentication", "no advertise-ap-name", "no dynamic-multicast-optimization",
+"no deny-intra-vlan-traffic", "no inactivity-timeout" all worked; "no max-authentication-failures" is "% Parse error" (not used by the manager).

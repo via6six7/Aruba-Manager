@@ -13,7 +13,7 @@ from app.adapters.base import (
 from app.adapters.parsers import clean_raw_output, cli_rejection, normalize_cli_output, parse_discovery, parse_identity
 from app.adapters.tables import parse_summary_facts
 from app.adapters.rest import ArubaInstantRestSession
-from app.adapters.ssh import collect_ssh_sections, run_ssh_commands, run_ssh_config_commands
+from app.adapters.ssh import collect_ssh_sections, run_ssh_commands, run_ssh_config_commands, run_ssh_transaction
 from app.wlan import INSTANT8, Dialect, rest_profile_requires_replacement, rest_ssid_payload, ssh_ssid_commands
 
 
@@ -262,3 +262,15 @@ class ArubaInstantSSHAdapter:
 
     def delete_ssid(self, profile_name: str) -> None:
         self._run_config(ssh_ssid_commands({"name": profile_name}, action="delete"))
+
+    def apply_settings(self, commands: list[str]) -> None:
+        """Enter configuration mode, send the lines of one settings change, leave it and commit. The first line the AP refuses
+        stops the transaction before anything is committed."""
+        run_ssh_transaction(
+            host=self.address,
+            port=self.port,
+            username=self.username,
+            password=self.password,
+            expected_host_key_line=self.expected_host_key_line,
+            commands=["configure terminal", *commands, "end", "commit apply"],
+        )

@@ -279,6 +279,12 @@ class JobOut(APIModel):
     started_at: datetime | None
     finished_at: datetime | None
 
+    @field_validator("payload")
+    @classmethod
+    def _no_secret_blobs(cls, value: dict[str, Any]) -> dict[str, Any]:
+        # A settings job carries its secrets encrypted in the payload until it ends; they are never sent to a browser.
+        return {k: v for k, v in value.items() if k != "secrets_enc"}
+
 
 class BackupOut(APIModel):
     id: str
@@ -308,11 +314,14 @@ class AuditEventOut(APIModel):
     created_at: datetime
 
 
+_PERSONAL_MODES = {"wpa2-personal", "wpa3-personal", "wpa2-wpa3-personal"}      # the modes that carry a passphrase (same set as app.wlan.PERSONAL_MODES)
+
+
 class WirelessProfileBase(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     essid: str = Field(min_length=1, max_length=64)
     network_type: Literal["employee", "voice", "guest"] = "employee"
-    security_mode: Literal["open", "wpa2-personal", "wpa2-enterprise"]
+    security_mode: Literal["open", "wpa2-personal", "wpa3-personal", "wpa2-wpa3-personal", "enhanced-open", "wpa2-enterprise"]
     passphrase: str | None = Field(default=None, min_length=8, max_length=63)
     auth_server: str | None = Field(default=None, max_length=64)
     vlan_id: int = Field(ge=1, le=4094)
@@ -330,6 +339,11 @@ class WirelessProfileBase(BaseModel):
     mdid: int | None = Field(default=None, ge=1, le=65535)
     deny_inter_user_bridging: bool = False
     deny_local_routing: bool = False
+    mac_authentication: bool = False
+    advertise_ap_name: bool = False
+    dynamic_multicast_optimization: bool = False
+    deny_intra_vlan: bool = False
+    inactivity_timeout: int | None = Field(default=None, ge=60, le=86400)
 
     @field_validator("name")
     @classmethod
@@ -388,12 +402,12 @@ class WirelessProfileBase(BaseModel):
 
     @model_validator(mode="after")
     def validate_security(self):
-        if self.security_mode == "wpa2-personal" and not self.passphrase:
-            raise ValueError("WPA2-Personal requires a passphrase")
+        if self.security_mode in _PERSONAL_MODES and not self.passphrase:
+            raise ValueError("this security mode requires a passphrase")
         if self.security_mode == "wpa2-enterprise" and not self.auth_server:
             raise ValueError("WPA2-Enterprise requires an authentication server profile name")
-        if self.security_mode != "wpa2-personal" and self.passphrase:
-            raise ValueError("passphrase is only valid for WPA2-Personal")
+        if self.security_mode not in _PERSONAL_MODES and self.passphrase:
+            raise ValueError("a passphrase is only valid for the personal (WPA2, WPA3, WPA2/WPA3) modes")
         if self.security_mode != "wpa2-enterprise" and self.auth_server:
             raise ValueError("authentication server is only valid for WPA2-Enterprise")
         if self.dot11r and self.mdid is None:
@@ -410,7 +424,7 @@ class WirelessProfileCreate(WirelessProfileBase):
 class WirelessProfileUpdate(BaseModel):
     essid: str | None = Field(default=None, min_length=1, max_length=64)
     network_type: Literal["employee", "voice", "guest"] | None = None
-    security_mode: Literal["open", "wpa2-personal", "wpa2-enterprise"] | None = None
+    security_mode: Literal["open", "wpa2-personal", "wpa3-personal", "wpa2-wpa3-personal", "enhanced-open", "wpa2-enterprise"] | None = None
     passphrase: str | None = Field(default=None, min_length=8, max_length=63)
     clear_passphrase: bool = False
     auth_server: str | None = Field(default=None, max_length=64)
@@ -431,6 +445,12 @@ class WirelessProfileUpdate(BaseModel):
     clear_mdid: bool = False
     deny_inter_user_bridging: bool | None = None
     deny_local_routing: bool | None = None
+    mac_authentication: bool | None = None
+    advertise_ap_name: bool | None = None
+    dynamic_multicast_optimization: bool | None = None
+    deny_intra_vlan: bool | None = None
+    inactivity_timeout: int | None = Field(default=None, ge=60, le=86400)
+    clear_inactivity_timeout: bool = False
 
     @field_validator("essid")
     @classmethod
@@ -481,6 +501,11 @@ class WirelessProfileOut(APIModel):
     mdid: int | None
     deny_inter_user_bridging: bool
     deny_local_routing: bool
+    mac_authentication: bool
+    advertise_ap_name: bool
+    dynamic_multicast_optimization: bool
+    deny_intra_vlan: bool
+    inactivity_timeout: int | None
     revision: int
     created_at: datetime
     updated_at: datetime
@@ -674,6 +699,16 @@ class DiagnosticsOverviewOut(BaseModel):
 
 class DiagnosticCollectRequest(BaseModel):
     profile: Literal["snapshot", "full"] = "snapshot"
+
+
+class SettingsChangeRequest(BaseModel):
+    """Values for one group of settings on one or more access points. The values are validated field by field in
+    app.services.ap_settings; nothing in them is ever used as a command."""
+
+    group: Literal["ntp", "syslog", "proxy", "snmp", "time", "banner", "ap"]
+    ap_ids: list[str] = Field(min_length=1, max_length=20)
+    values: dict[str, Any]
+    acknowledge: bool = False
 
 
 class DiagnosticExportRequest(BaseModel):
