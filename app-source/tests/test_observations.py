@@ -1,5 +1,5 @@
-"""Live readings: `show summary` facts (parsed from the two real AP-325 captures), `show clients` (header-driven, since
-no real client table has been captured), the worker job, discovery integration, and the admin-only API."""
+"""Live readings: `show summary` facts (parsed from the two real AP-325 captures), `show clients` (header-driven; only an empty real
+table has been captured), the worker job, discovery integration, and the admin-only API."""
 from __future__ import annotations
 
 import json
@@ -280,3 +280,105 @@ def test_unauthenticated_requests_are_refused():
     with TestClient(app, base_url="https://localhost") as anonymous:
         assert anonymous.get("/api/v1/aps/x/observations").status_code == 401
         assert anonymous.post("/api/v1/aps/x/observe").status_code in (401, 403)
+
+
+# ------------------------------------------------------------------ the REAL console capture (AP-325, AOS 10.4.1.9, DHCP, zero clients)
+
+REAL = Path(__file__).parent / "fixtures" / "aos10_console"
+REAL_HEADERS = ["Name", "IP Address", "MAC Address", "OS", "ESSID", "Access Point", "Channel", "Type", "Role", "IPv6 Address", "Signal(dB)", "Speed (Mbps)"]
+
+
+def test_the_real_zero_client_output_is_a_table_with_no_rows_and_no_bogus_row():
+    """Regression: the AP prints 'Number of Clients :0' and 'Info timestamp :1002' straight under the header, and the column cut
+    used to turn those two lines into client rows."""
+    out = analyze_clients((REAL / "show_clients.txt").read_text(encoding="utf-8"))
+    assert out["parsed"] is True and out["count"] == 0 and out["rows"] == [] and out["reported_count"] == 0
+    assert [c["header"] for c in out["columns"]] == REAL_HEADERS and all(c["mapped"] for c in out["columns"])
+    assert {c["key"] for c in out["columns"]} >= {"mac", "ip", "ipv6", "os", "essid", "ap", "channel", "type", "role", "signal", "speed"}
+
+
+def real_style_table(rows, footer_count=None, footer=True):
+    text = "Client List\n-----------\n" + render(None, REAL_HEADERS, rows).replace("\n", "\n", 1)
+    if footer:
+        text += f"Number of Clients   :{len(rows) if footer_count is None else footer_count}\nInfo timestamp      :1002\n"
+    return text
+
+
+REAL_ROWS = [
+    ["alice-laptop", "10.1.1.20", "aa:bb:cc:00:00:01", "Windows 11", "Corp", "AP325-LAB-01", "36", "AC", "employee", "--", "47", "866"],
+    ["", "10.1.1.21", "aa:bb:cc:00:00:02", "iOS", "Guest", "AP325-LAB-01", "6", "N", "guest", "--", "35", "72"],
+]
+
+
+def test_footer_lines_are_never_client_rows_and_the_aps_own_count_is_kept():
+    out = analyze_clients(real_style_table(REAL_ROWS))
+    assert out["count"] == 2 and out["reported_count"] == 2 and [r["mac"] for r in out["rows"]] == ["aa:bb:cc:00:00:01", "aa:bb:cc:00:00:02"]
+    assert not any("Number of Clients" in json.dumps(r) or "Info timestamp" in json.dumps(r) for r in out["rows"])
+    assert out["rows"][0]["signal"] == "47" and out["rows"][0]["signal_number"] == 47.0 and out["rows"][0]["speed"] == "866"
+    assert out["rows"][1]["name"] == "" and out["rows"][0]["ipv6"] == "--"
+
+
+def test_the_aps_count_caps_the_rows_and_a_mismatch_is_visible():
+    capped = analyze_clients(real_style_table(REAL_ROWS, footer_count=1))
+    assert capped["count"] == 1 and capped["reported_count"] == 1
+    fewer = analyze_clients(real_style_table(REAL_ROWS[:1], footer_count=3))
+    assert fewer["count"] == 1 and fewer["reported_count"] == 3                       # the page says "AP reports 3, 1 row read"
+    assert analyze_clients(real_style_table(REAL_ROWS, footer=False))["reported_count"] is None
+
+
+@pytest.mark.parametrize("mac, kept", [("aa:bb:cc:00:00:01", True), ("AA-BB-CC-00-00-01", True), ("aabb.cc00.0001", True), ("aabbcc000001", True),
+                                       ("Clients   :0", False), ("timestamp  :1002", False), ("", False), ("not a mac at all", False), ("a" * 40, False)])
+def test_what_counts_as_a_client_row(mac, kept):
+    out = analyze_clients(render("1 Client", ["Name", "MAC Address"], [["x", mac]]) if mac and " " not in mac else
+                          f"Client List\n-----------\nName  MAC Address\n----  -----------\nx     {mac}\n")
+    assert (out["count"] == 1) is kept, (mac, out["rows"])
+
+
+def test_the_real_show_aps_with_a_dhcp_address():
+    from app.adapters.parsers import parse_cluster_members
+    member = parse_cluster_members((REAL / "show_aps.txt").read_text(encoding="utf-8"))[0]
+    assert member["ip"] == "198.51.100.189" and member["ip_starred"] is True and member["serial"] == "CNTESTSER1" and member["model"] == "AP-325"
+
+
+def test_the_real_refusals_are_recognised_as_refusals():
+    from app.adapters.parsers import cli_rejection
+    assert cli_rejection((REAL / "no_paging.txt").read_text(encoding="utf-8")) and cli_rejection((REAL / "show_uplink_refused.txt").read_text(encoding="utf-8"))
+    assert cli_rejection((REAL / "show_clients.txt").read_text(encoding="utf-8")) is None
+    assert cli_rejection((REAL / "show_cpu.txt").read_text(encoding="utf-8")) is None
+
+
+def test_no_secret_or_identifying_value_is_in_the_real_fixtures():
+    import re
+    for path in REAL.iterdir():
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"192\.168\.|38:17:c3|e1:38|CNFQ", text, re.IGNORECASE), path.name
+        assert not re.search(r"(?m)^(?:virtual-controller-key|hash-mgmt-user \S+ password) (?![0 ]+$)\S+", text), path.name
+
+
+def test_the_real_dhcp_state_summary_has_every_table_and_hides_exactly_the_secrets():
+    """show summary from the AP-325 once it had a DHCP address: 7 tables, the RADIUS and RTLS key columns dropped, four secret labels dropped."""
+    out = parse_summary_facts((REAL / "show_summary.txt").read_text(encoding="utf-8"))
+    rows = {t["title"]: len(t["rows"]) for t in out["tables"]}
+    assert rows == {"Clients": 0, "Network": 1, "Access Point": 1, "Restricted Management Access Subnets": 0, "RADIUS Servers": 1, "RTLS Servers": 2, "AP Class": 1}
+    assert out["hidden_columns"] == 2 and out["hidden_labels"] == 4
+    facts = {p["label"]: p["value"] for p in out["pairs"]}
+    assert facts["Name"] == "SetMeUp-DD:EE:01" and facts["VC IP Address"] == "0.0.0.0" and facts["IP Address"] == "198.51.100.189"
+    assert facts["Domain"] == "" and facts["Uplink status"] == "UP"
+    radius = next(t for t in out["tables"] if t["title"] == "RADIUS Servers")
+    assert "Key" not in radius["headers"] and radius["rows"][0]["name"] == "InternalServer" and "key" not in radius["keys"]
+    import re
+    assert not re.search(r"0{20,}", json.dumps(out)), "a zero-filled secret survived into the parsed output"
+
+
+def test_the_real_small_tables_have_the_columns_the_help_pages_describe():
+    tables = {name: parse_dash_tables((REAL / f"{name}.txt").read_text(encoding="utf-8")) for name in ("show_network", "show_config_status", "show_radio_mode_history")}
+    network = tables["show_network"][0]
+    assert network["title"] == "Networks" and network["headers"][:2] == ["Profile Name", "ESSID"] and "Authentication Method" in network["headers"] and "Key Management" in network["headers"]
+    assert [r["config_name"] for r in tables["show_config_status"][0]["rows"]] == ["Primary", "Backup"]
+    assert tables["show_radio_mode_history"][0]["rows"] == []
+
+
+def test_the_network_fixture_keeps_what_the_ap_printed():
+    """Regression guard for the fixture sanitiser: it once zero-filled the 'Key Management' column because the header contains 'Key'."""
+    text = (REAL / "show_network.txt").read_text(encoding="utf-8")
+    assert "Key Management" in text and "none            NAT Mode" in text and "0000" not in text

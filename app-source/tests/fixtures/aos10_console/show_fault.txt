@@ -1,0 +1,5 @@
+Active Faults
+-------------
+Time  Number  Source AP  Description
+----  ------  ---------  -----------
+Total number of entries in the queue    :0

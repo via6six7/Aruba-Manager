@@ -1,0 +1,3 @@
+Interface                         IP Address / IP Netmask       Admin  Protocol
+br0                            198.51.100.189 / 255.255.255.0    up     up
+br0.3333                         172.31.98.1 / 255.255.254.0    up     up

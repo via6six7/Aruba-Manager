@@ -1,0 +1,20 @@
+AP Swarm State           :swarm_config_sync_complete
+mesh auto eth0 bridging  :no
+Config in flash       :yes
+factory SSID in flash :yes
+extended-ssid active     :yes
+advanced-zone configured :no
+Factory default status   :yes
+Source of system time    :NTP server
+Config load cnt       :1
+IDS Client Gateway Detect :yes
+Config Init success cnt for heartbeat   :0
+Config Init success cnt for register    :0
+Config Init skipping cnt for heartbeat  :0
+Config Init skipping cnt for register   :0
+Config Init last success reason   :N/A
+Config Init last success time     :N/A
+Radio down state         :0x0 / 0x0 / 0x0
+Thermal Protect state    :None
+6gHz VAP numbers         :0 / 0
+6GHz disabled in MFG     :FALSE

@@ -1,6 +1,6 @@
-# Aruba Standalone Manager - package v0.1.5.2-alpha.1 (application release 0.1.4.5)
+# Aruba Standalone Manager - package v0.1.5.2-alpha.2 (application release 0.1.4.5)
 
-Package date: 2026-11-21. Built on v0.1.5.1-alpha.2 (the web GUI freeze fix), which this package keeps.
+Package date: 2026-11-22. Supersedes v0.1.5.2-alpha.1 (do not install alpha.1: its client table showed two bogus clients on an AP with none). Built on v0.1.5.1-alpha.2 (the web GUI freeze fix), which this package keeps.
 
 ## What is new
 
@@ -16,16 +16,19 @@ Package date: 2026-11-21. Built on v0.1.5.1-alpha.2 (the web GUI freeze fix), wh
 - **Security, Network Services and Guests & Clients.** Read-only views of authentication, access rules, SNMP, syslog and
   proxy from the latest backup, plus live panels and a client table read from the AP (`show summary`, `show clients`).
 - **Help & CLI guide.** A searchable guide whose every entry is labelled by how well it is verified.
+- Since alpha.1, checked on a real AP-325 (AOS 10.4.1.9, over its serial console): the client-table fix above, a quick snapshot of 16
+  commands that all answer, and 34 Help entries now labelled "seen on your AP".
 - Fixes: SSH host-key probing never worked before (every probe reported "unreachable"); dialog sizing.
 
 ## What is NOT validated
 
 - Nothing here has been run against a real NAS, a multi-AP cluster, an AP-315 or an AP-535.
-- Only two AP-325 captures exist (Instant 8.10.0.24 and AOS 10.4.1.9). The `show clients` table layout and the
-  running-configuration stanza names used by the Security and Network Services configuration sections have never been seen
-  on real hardware: those parsers are tested on synthetic data and say "not recognised" rather than guess.
+- Captures exist from one Instant 8.10.0.24 AP-325 and one factory AOS 10.4.1.9 AP-325. No `show clients` row with a real client in
+  it has been seen, and the running-configuration stanzas for an auth server, SNMP and an HTTP proxy have never been seen on
+  real hardware: those parsers are tested on synthetic data and say "not recognised" rather than guess.
 - The heat map is a planning estimate with rule-of-thumb wall losses; it has not been compared with a site survey.
-- Support-bundle collection over REST has not been tried on a real AP.
+- The application's SSH and REST collectors had not been run against a real AP when this package was built (the commands were
+  run over the AP's serial console). `show tech-support` has not been run on a real AP.
 
 ## Upgrading
 

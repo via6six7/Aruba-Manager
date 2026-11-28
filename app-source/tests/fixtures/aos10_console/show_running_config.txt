@@ -1,0 +1,159 @@
+version 10.4.1.0-10.4.1
+virtual-controller-key 00000000000000000000000000000000000000000000
+name SetMeUp-DD:EE:01
+terminal-access
+clock timezone none 00 00
+rf-band all
+
+
+
+rf dot11-6ghz-radio-profile
+
+
+syslog-level warn ap-debug 
+syslog-level warn network 
+syslog-level warn security 
+syslog-level warn system 
+syslog-level warn user 
+syslog-level warn user-debug 
+syslog-level warn wireless 
+
+
+
+extended-ssid
+web-server
+ ssl-protocol tlsv1_2
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+hash-mgmt-password
+hash-mgmt-user admin password 0000000000000000000000000000000000000000000000000000000000000000 0000000000000000000000000000000000000000000000000000000000000000
+
+
+wlan access-rule SetMeUp
+ index 0
+ rule masterip 0.0.0.0 match 6 80 80 permit
+ rule masterip 0.0.0.0 match 6 4343 4343 permit
+ rule any any match 17 67 68 permit
+ rule any any match 17 53 53 permit
+
+wlan access-rule default_wired_port_profile
+ index 1
+ rule any any match any any any permit
+
+wlan access-rule wired-SetMeUp
+ index 2
+ rule masterip 0.0.0.0 match tcp 80 80 permit
+ rule masterip 0.0.0.0 match tcp 4343 4343 permit
+ rule any any match udp 67 68 permit
+ rule any any match udp 53 53 permit
+
+inbound-firewall
+ rule any any any any match 17 67 68 permit
+ rule any any any any match 17 546 546 permit
+ rule any any any any match 1 any any permit
+ rule any any any any match 58 any any permit
+ rule any any apip 0.0.0.0 match 6 22 22 permit
+ rule any any any any match any any any deny
+
+wlan ssid-profile SetMeUp
+ enable
+ index 0
+ type employee
+ essid SetMeUp$APMAC3
+ opmode opensystem
+ max-authentication-failures 0
+ vlan guest
+ rf-band 2.4
+ captive-portal disable
+ dtim-period 1
+ broadcast-filter none
+ dmo-channel-utilization-threshold 90
+ local-probe-req-thresh 0
+ max-clients-threshold 64
+
+auth-survivability cache-time-out 24
+
+
+
+
+
+
+wlan external-captive-portal
+ server localhost
+ port 80
+ url "/"
+ auth-text ""
+
+
+blacklist-time 3600
+auth-failure-blacklist-time 3600
+
+
+ids
+ wireless-containment none
+
+
+
+wired-port-profile wired-SetMeUp
+ switchport-mode access
+ allowed-vlan all
+ native-vlan guest
+ no shutdown
+ access-rule-name wired-SetMeUp
+ speed auto
+ duplex auto
+ no poe
+ type guest
+ captive-portal disable
+ no dot1x
+
+wired-port-profile default_wired_port_profile
+ switchport-mode trunk
+ allowed-vlan all
+ native-vlan 1
+ port-bonding
+ no shutdown
+ access-rule-name default_wired_port_profile
+ speed auto
+ duplex full
+ no poe
+ type employee
+ captive-portal disable
+ no dot1x
+
+
+enet0-port-profile default_wired_port_profile
+
+uplink
+ preemption
+ enforce none
+ failover-internet-pkt-lost-cnt 10
+ failover-internet-pkt-send-freq 30
+ failover-vpn-timeout 180
+
+
+
+airgroup
+ disable
+
+
+
+
+
+
+cluster-security

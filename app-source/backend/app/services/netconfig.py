@@ -106,6 +106,9 @@ def _ssid(header: str, body: list[str]) -> dict[str, Any]:
     servers = [value.split()[0] for value in pairs.get("auth-server", []) if value.split()]
     opmode = _first(pairs, "opmode")
     label = authentication_label(opmode, bool(servers))
+    portal = _first(pairs, "captive-portal")
+    # A real AOS 10.4.1.9 factory SSID carries the line 'captive-portal disable': that is "no portal", not a portal named "disable".
+    portal_off = portal is not None and portal.strip().lower() in {"disable", "disabled", "off", "no", "false", "none"}
     return {
         "profile": _SSID.match(header).group(1),
         "essid": _first(pairs, "essid"),
@@ -117,7 +120,8 @@ def _ssid(header: str, body: list[str]) -> dict[str, Any]:
         "auth_servers": servers,
         "mac_authentication": _flag(pairs, "mac-authentication"),
         "l2_auth_failthrough": _flag(pairs, "l2-auth-failthrough"),
-        "captive_portal": _first(pairs, "captive-portal"),
+        "captive_portal": None if portal_off else portal,
+        "captive_portal_off": portal_off,
         "has_passphrase": any(k in pairs for k in ("wpa-passphrase", "psk", "wpa-psk")),
         "role_derivation": [v for k in ("set-role", "set-role-by-ssid", "role-derivation") for v in pairs.get(k, [])],
         "vlan": _first(pairs, "vlan"),

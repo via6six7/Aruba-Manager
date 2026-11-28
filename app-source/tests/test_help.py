@@ -75,12 +75,17 @@ def test_verification_levels_are_honest():
             assert not e["example"], e["id"]
     observed_cmds = {e["command"] for e in ENTRIES if e["kind"] == "command" and e["verification"] == "observed"}
     assert {"show version", "show about", "show summary", "show aps", "show ap-env", "show swarm state"} <= observed_cmds
-    for name in ("c-running-config", "c-tech-support"):
-        assert BY_ID[name]["verification"] == "listed"                 # the name was seen, the output was not
-    assert BY_ID["c-no-paging"]["verification"] == "expected"
+    assert BY_ID["c-tech-support"]["verification"] == "listed"          # the name was seen (in show ? and the AP banner), the output was not
+    assert BY_ID["c-running-config"]["verification"] == "observed" and BY_ID["c-no-paging"]["verification"] == "observed"
+    assert "Parse error" in BY_ID["c-no-paging"]["example"] and "Incomplete command" in BY_ID["c-uplink"]["example"]   # refusals are evidence too
+    # Configuration syntax is "observed" only where that exact spelling appeared in a real running configuration; the rest stays "expected".
+    expected_syntax = {e["id"] for e in ENTRIES if e["kind"] == "concept" and e["verification"] == "expected"}
+    assert expected_syntax == {"x-auth-server", "x-snmp", "x-proxy", "x-syslog-server"}, expected_syntax
     for e in ENTRIES:
-        if e["kind"] == "concept":
-            assert e["verification"] == "expected", e["id"]            # config syntax has not been seen in a real running-config
+        if e["kind"] == "concept" and e["verification"] == "observed":
+            assert e["example"] and e["platforms"], e["id"]               # it must show the real lines it rests on
+    for must_be_observed in ("c-clients", "c-clock", "c-cpu", "c-memory", "c-image", "c-uplink", "x-ssid-profile", "x-access-rule", "x-syslog"):
+        assert BY_ID[must_be_observed]["verification"] == "observed", must_be_observed
 
 
 def test_no_secret_and_no_identifying_value_in_any_sample():

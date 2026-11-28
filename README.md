@@ -1,4 +1,4 @@
-# Aruba Standalone Manager Installer v0.1.5.2-alpha.1
+# Aruba Standalone Manager Installer v0.1.5.2-alpha.2
 
 ## What is new in this package
 
@@ -12,6 +12,10 @@ adds, in the application (release 0.1.4.5; the number is pinned by the installer
 - **Sites & Maps**: floor plans, scale, walls, RF zones, and a *predicted* (not measured) heat map;
 - **Security**, **Network Services** and **Guests & Clients**: read-only views, with live readings from the AP;
 - a searchable **Help & CLI guide** that labels every entry by how well it is verified.
+
+Since v0.1.5.2-alpha.1 (use this package instead): behaviour found wrong when the pages were checked against a real AP-325 over its
+serial console is fixed (a client table showing two bogus clients, a factory SSID listed as a guest network, a snapshot command the AP
+refuses), and 34 Help entries are now labelled "seen on your AP". See `app-source/CHANGELOG.md`.
 
 Four database migrations (0004 to 0007) run automatically. See `app-source/RELEASE-NOTES.md` for what is and is not validated
 and `app-source/docs/UPGRADE.md` before upgrading an existing VM. The installer itself is unchanged apart from its version

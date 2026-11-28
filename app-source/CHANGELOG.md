@@ -1,8 +1,26 @@
 # Changelog
 
-## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.1, 2026-11-21)
+## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.2, 2026-11-22)
 
 The application release number stays 0.1.4.5 because the packaged installer binaries pin it; the package version changes. Migrations `0004_backups`, `0005_diagnostics`, `0006_sites` and `0007_observations` add the schema.
+
+### Changed since v0.1.5.2-alpha.1 (found by running against a real AP-325 over its serial console)
+
+- **Fixed: a client table with no clients showed two bogus clients.** The AP prints `Number of Clients :0` and
+  `Info timestamp :1002` directly under the header and the column cut turned both into rows. Rows now need a MAC-shaped cell, the
+  AP's own count caps the rows, and a disagreement is shown. Mutation-checked.
+- **Fixed: a factory SSID was listed as a guest network.** Its real configuration says `captive-portal disable`, which was read as a
+  portal named "disable". A switched-off portal is now "off" (`captive_portal_off`), and an SSID with no `mac-authentication` line is
+  shown as "no line in backup" instead of "not recognised". Found by rendering the Security and Guests & Clients pages from the real
+  captures; mutation-checked.
+- **The quick snapshot no longer runs `show uplink`** (the AP answers `% Incomplete command.` without arguments) and now runs
+  `show ip interface brief` and `show country-codes` (16 commands, each answered on a real AP).
+- **Help & CLI guide: 34 entries are now "seen on your AP"**: `show clients`, `clock`, `cpu`, `memory`, `image`, `fault`,
+  `config-status`, `radio-mode-history`, `network`, `ip interface brief`, `country-codes`, the refusals of `no paging` and
+  `show uplink`, and the running configuration (a sanitised excerpt of a real one). Wording that real output contradicted was
+  corrected: `syslog-level` takes the level before the category, `no paging` is refused on AOS 10.4.1.9, and the `*` in `show aps`
+  also appears next to a real address.
+- New sanitised real captures in `tests/fixtures/aos10_console` (a README says what each is and what is missing).
 
 ### Added
 
@@ -107,17 +125,19 @@ The application release number stays 0.1.4.5 because the packaged installer bina
 
 ### Validation limits
 
-Live readings: the `show summary` parser is tested against both real AP-325 captures. The `show clients` parser has only
-synthetic tables to go on (no real client output exists yet), so its column mapping is unverified; the raw-output fallback
-exists for that reason.
+Live readings: the `show summary` parser is tested against three real AP-325 captures. The `show clients` parser has been
+tested against a real, empty client table only (header and footer); no row with a real client exists yet, so cell formats are
+unverified and the raw-output fallback remains for that reason.
 
 Help: the search was tested against the real content under node (including odd input, filters, suggestions and
-mutations); the content's honesty rules are tested. Only two AP-325 captures exist, so everything about other models
-(AP-315, AP-535) and about commands beyond `show ?` is labelled as listed or expected, not observed.
+mutations); the content's honesty rules are tested. Captures exist from one factory AP-325 on AOS 10.4.1.9 (serial console) and one Instant 8.10.0.24 AP-325, so everything about other
+models (AP-315, AP-535) and about commands not captured is labelled as listed or expected, not observed.
 
 Security / Network Services: tested on synthetic configurations written from documented Instant syntax (parsing,
 masking including positional proxy credentials, "nothing is hidden", odd input), plus the API and the page in a
-headless browser. No real running configuration has been used yet, so stanza names on real firmware are unverified.
+headless browser. One real running configuration (factory default: one open SSID, three access rules, syslog levels, hashed
+management users) has been used; stanzas for auth servers, SNMP and an HTTP proxy have never been seen on real firmware and remain
+unverified.
 
 Sites & Maps: the API and the heat-map maths are covered by automated tests (the maths by hand-computed values
 run under node), and the editor was driven in a headless browser with synthetic mouse events. Nothing has been
@@ -125,8 +145,9 @@ compared with a real site survey, so the predicted signal levels are unvalidated
 
 Diagnostics: the collector was tested against an in-process SSH server imitating an Aruba CLI (large output full
 of prompt-lookalike lines, size cap, refusals, a silent AP, a dropped connection, wrong host key and password).
-Health-finding wording comes from two AP-325 captures. Support-bundle commands and REST collection have not been
-run on a real access point; nothing has been seen from an AP-315 or AP-535.
+Health-finding wording comes from real AP-325 captures. Every snapshot command was run on a real AP-325 over its serial console;
+the application's own SSH and REST collectors have not (yet) been run against a real access point, `show tech-support` has not
+been run on one, and nothing has been seen from an AP-315 or AP-535.
 
 Normalization and diff rules were tested with synthetic Instant-style configurations; SFTP was tested
 against an in-process SSH server. Neither has been run against real access points or a real NAS.

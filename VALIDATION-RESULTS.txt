@@ -1,23 +1,34 @@
-ARUBA MANAGER v0.1.5.2-alpha.1 VALIDATION RESULTS
-Generated: 2026-11-21
+ARUBA MANAGER v0.1.5.2-alpha.2 VALIDATION RESULTS
+Generated: 2026-11-22
 Embedded application: v0.1.4.5 (release number unchanged; application source changed substantially)
 Built on: v0.1.5.1-alpha.2 (web GUI freeze fix), which this package keeps.
+Supersedes v0.1.5.2-alpha.1, which should not be installed (see the real access point section below).
 
 PASSED
+- a REAL access point, read-only: an HPE Aruba AP-325 (AOS 10.4.1.9 LSR, factory configuration, DHCP address, no clients) was
+  connected over its USB serial console (9600 8N1). After its forced first-login management-password change, the 16 quick-snapshot
+  commands, `show clients`, `show running-config` and several others were run, and their output was sanitised into
+  tests/fixtures/aos10_console (addresses, MAC, serial and every key/hash replaced; a test scans the fixtures). This
+  was NOT the application talking to the AP: the application's SSH and REST collectors have not been run on a real AP.
+  It found three defects in alpha.1, fixed here and each mutation-checked: a client table with no clients showed two bogus clients
+  (the footer lines were read as rows); a factory SSID was listed as a guest network (`captive-portal disable` was read as a
+  portal); the snapshot included `show uplink`, which the AP refuses without arguments. It also corrected Help wording
+  (`syslog-level` argument order, `no paging` refused, the `*` in `show aps`) and promoted 34 Help entries to "seen on your AP".
+  The Security and Guests & Clients pages were rendered in the headless browser from the real captures.
 - gofmt across installer source: no unformatted files
 - go vet ./... for linux/amd64, windows/amd64 and windows/arm64 (Go 1.27.3)
 - go test ./... on linux/amd64: 72 Go test functions, all passing (they verify the application source against its manifest)
 - Windows AMD64 and ARM64 executables rebuilt with Go 1.27.3 (-trimpath -buildvcs=false -s -w -H=windowsgui,
-  main.version=0.1.5.2-alpha.1, main.commit=packaged-prebuilt): PE machine 0x8664 / 0xAA64, GUI subsystem; a second build from the
+  main.version=0.1.5.2-alpha.2, main.commit=packaged-prebuilt): PE machine 0x8664 / 0xAA64, GUI subsystem; a second build from the
   same source is bit-identical; each executable contains the new version string and no trace of the old one
-- application tests (scripts/verify.sh steps, run through an equivalent environment): 370 pytest passed, including
-    backups/scheduler/off-host copies, diff, identity parsing against two real AP-325 captures, diagnostics collector against an
+- application tests (scripts/verify.sh steps, run through an equivalent environment): 399 pytest passed, including
+    backups/scheduler/off-host copies, diff, identity parsing against the real AP-325 captures, diagnostics collector against an
     in-process SSH server imitating an Aruba CLI, sites/floor plans API, the heat-map maths (run under node against hand-computed
     values), the security/network-config analysis, live-reading parsers, the help content and search (under node), and static-asset
     and Content-Security-Policy guards; Python compileall; node --check of every browser script; bash -n of every script
 - mutation checks: deliberately broken copies of the scheduler/diff, collector, masking, API permission, RF maths, analysis, parser and
   search code were each caught by at least one test (several gaps found this way were fixed before packaging)
-- headless-browser run of the REAL web GUI scripts with stubbed API data: 37 scenarios (dashboard, backups, diagnostics, sites and
+- headless-browser run of the REAL web GUI scripts with stubbed API data: 38 scenarios (dashboard, backups, diagnostics, sites and
   floor editor with drawing/scale/save, security, network services, guests and clients, help), zero JavaScript errors, no secret value
   present in any rendered page, viewer role read-only
 - real-stack Docker tests on PostgreSQL with a worker container (derived image = the existing application image with this
@@ -31,22 +42,27 @@ PASSED
     * live readings: 11/11 (real show summary capture parsed, planted secret never stored, client table parsed, client data absent
       from the AP list, jobs and audit log)
     No traceback in the API or worker logs in any run.
-- application source manifest (143 listed files), archive (144 with the manifest) and fingerprints regenerated and verified by the packaging tools
+- application source manifest (160 listed files), archive (161 with the manifest) and fingerprints regenerated and verified by the packaging tools
 - the finished archives were extracted fresh into empty directories and checked: the .tar.gz, the .zip and the source tree are
-  byte-identical (199 files, script permissions kept); the packaging tools report every list, the application archive and both
-  fingerprints as matching; the embedded application archive's 143 manifest entries verify and the full application test suite
-  (370 tests) passes when run from that extraction, which is exactly what the VM builds from
-- on a Windows workstation, from the extracted ZIP on a long path: Verify-Package.ps1 verified 198 files with no unmanifested files;
+  byte-identical (216 files, script permissions kept); the packaging tools report every list, the application archive and both
+  fingerprints as matching; the embedded application archive's 160 manifest entries verify and the full application test suite
+  (399 tests) passes when run from that extraction, which is exactly what the VM builds from
+- on a Windows workstation, from the extracted ZIP under a 185-character root (the longest packaged file path was then 258 characters):
+  Verify-Package.ps1 verified 215 files with no unmanifested files. Windows PowerShell 5.1 cannot open a path of 260 characters or
+  more: a first attempt with a longer root failed with "Missing" for files that were present, so extract to a short folder such as
+  C:\ArubaManager;
   the launcher's own Get-SourceFingerprint function reproduces the stamped fingerprint for both architectures (so the prebuilt
   executables are used); the installer tests compiled for Windows and run natively: 71 passed, 1 skipped (the bash-execution test is
   Unix-only by design), 0 failed
 
 NOT PERFORMED
-- a live Proxmox install from this package (the installer logic is unchanged apart from its version label)
+- a live Proxmox install from this package at the time it was built (the installer logic is unchanged apart from its version label); a
+  guided install on a Proxmox VE 9.2.3 host was planned next and its outcome is reported separately, not in this file
 - a real NAS for off-host copies; a multi-AP Instant cluster; an AP-315 or AP-535
-- real running-configuration output (the Security / Network Services configuration sections use documented stanza names tested on
-  synthetic configurations) and real `show clients` output (the client table is read by its header row and falls back to raw text)
-- support-bundle collection over REST on a real AP
+- running configurations with an auth server, SNMP or an HTTP proxy configured (those stanzas use documented names tested on synthetic
+  configurations; only a factory configuration has been seen) and a `show clients` row with a real client in it (the empty table was
+  captured; cell formats such as Signal and Speed are unconfirmed)
+- the application's own SSH and REST support-bundle collection against a real AP, and `show tech-support` on any real AP
 - any comparison of the predicted heat map with a site survey
 - Authenticode signing and a rebuild on an approved release host
 - execution of the new executables under Windows Defender / SmartScreen / EDR

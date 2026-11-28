@@ -1,4 +1,4 @@
-# v0.1.5.2-alpha.1 Prebuilt Artifact Status
+# v0.1.5.2-alpha.2 Prebuilt Artifact Status
 
 ## Included
 
@@ -23,7 +23,7 @@ Without the container-image bundle, first boot securely builds the application i
 
 ## Toolchain qualification
 
-Both executables in this package were rebuilt for v0.1.5.2-alpha.1 with the
+Both executables in this package were rebuilt for v0.1.5.2-alpha.2 with the
 package-pinned **Go 1.27.3** toolchain (the build info embedded in each executable
 records `go1.27.3`). The compiler archive was downloaded from go.dev and its SHA-256
 was verified; go.dev's published hash for the Windows archive equals the pin in
@@ -50,7 +50,7 @@ GOARCH=amd64 or arm64
 -trimpath
 -buildvcs=false
 -s -w -H=windowsgui
--X main.version=0.1.5.2-alpha.1 -X main.commit=packaged-prebuilt
+-X main.version=0.1.5.2-alpha.2 -X main.commit=packaged-prebuilt
 ```
 
 They remain alpha artifacts until organization Authenticode signing and target-host malware/EDR validation are completed.

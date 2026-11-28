@@ -180,8 +180,8 @@ function ncTags(values, className) {
   return box;
 }
 
-function ncYesNo(value, yes = 'yes', no = 'no') {
-  if (value === null || value === undefined) return document.createTextNode('not recognised');
+function ncYesNo(value, yes = 'yes', no = 'no', missing = 'not recognised') {
+  if (value === null || value === undefined) return document.createTextNode(missing);
   const badge = statusBadge(value ? 'ok' : 'info');
   badge.textContent = value ? yes : no;
   return badge;
@@ -294,7 +294,7 @@ function ncRenderSecurity(body, a, obs) {
         const name = document.createElement('div');
         name.append(document.createTextNode(x.essid || '—'));
         if (x.type) { const t = document.createElement('small'); t.className = 'nc-raw-word'; t.textContent = x.type; name.append(t); }
-        return [x.profile, name, sec, ncYesNo(x.dot1x, 'yes', 'no'), ncYesNo(x.mac_authentication, 'on', 'off'), ncTags(x.auth_servers), x.captive_portal, x.role_derivation.join(', ')];
+        return [x.profile, name, sec, ncYesNo(x.dot1x, 'yes', 'no'), ncYesNo(x.mac_authentication, 'on', 'off', 'no line in backup'), ncTags(x.auth_servers), x.captive_portal || (x.captive_portal_off ? 'off' : '—'), x.role_derivation.join(', ')];
       }));
     ssids.append(ncRaw('Show every recognised SSID setting (secrets masked)', a.ssids.flatMap((x) => [`# ${x.profile}`, ...x.settings])));
   }
@@ -423,6 +423,15 @@ function ncRenderClientTable(panel, clients) {
   tiles.className = 'details-grid';
   tiles.append(detailTile('Clients', String(clients.count)), detailTile('SSIDs seen', String(count('essid'))), detailTile('Operating systems', String(count('os'))), detailTile('Access points', String(count('ap'))));
   panel.append(tiles);
+  if (clients.reported_count != null && clients.reported_count !== clients.count) {
+    ncEmpty(panel, `The AP reports ${clients.reported_count} client(s) but ${clients.count} row(s) were read. Trust the AP's own count and share the raw output if this persists.`);
+  }
+  if (!rows.length) {
+    ncEmpty(panel, clients.reported_count === 0
+      ? 'The AP reports 0 connected clients, so there is nothing to list. Connect a device to the AP and refresh to see a row.'
+      : 'The table the AP printed has no client rows.');
+    return;
+  }
   if (clients.truncated_rows) ncEmpty(panel, 'More clients were listed than this page keeps; the first rows are shown.');
 
   const bar = document.createElement('div');

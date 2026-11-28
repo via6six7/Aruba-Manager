@@ -1,0 +1,8 @@
+US:United States
+PR:Puerto Rico
+GU:Guam
+MH:Marshall Islands
+FM:Federated States of Micronesia
+MP:Northern Mariana Islands
+VI:US Virgin Islands
+AS:American Samoa

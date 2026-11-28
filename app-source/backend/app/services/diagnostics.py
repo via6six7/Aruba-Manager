@@ -312,10 +312,11 @@ SNAPSHOT_COMMANDS: tuple[CollectCommand, ...] = tuple(
         "show memory",
         "show image",
         "show fault",
-        "show uplink",
         "show config-status",
         "show radio-mode-history",
         "show network",
+        "show ip interface brief",
+        "show country-codes",
     )
 )
 TECH_SUPPORT_COMMANDS: tuple[CollectCommand, ...] = (
@@ -326,7 +327,7 @@ TECH_SUPPORT_COMMANDS: tuple[CollectCommand, ...] = (
 COLLECTION_PROFILES: dict[str, dict[str, Any]] = {
     "snapshot": {
         "label": "Quick snapshot",
-        "description": "Version, summary, cluster, CPU/memory, image, uplink and recent radio-mode changes. "
+        "description": "Version, summary, cluster, CPU/memory, image, networks, addresses, faults and recent radio-mode changes. "
         "Fast (seconds) and small.",
         "commands": SNAPSHOT_COMMANDS,
     },

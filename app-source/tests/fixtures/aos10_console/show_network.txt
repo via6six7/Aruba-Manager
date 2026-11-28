@@ -1,0 +1,5 @@
+Networks
+--------
+Profile Name  ESSID             Clients  Type      Band    Authentication Method  Key Management  IP Assignment  Status   Zone  Coding   Active  Max IPv4 Users
+------------  -----             -------  ----      ----    ---------------------  --------------  -------------  ------   ----  ------   ------  --------------
+SetMeUp       SetMeUp-DD:EE:01  0        employee  2.4ghz  None                   none            NAT Mode       Enabled  -     Default  No      N/A

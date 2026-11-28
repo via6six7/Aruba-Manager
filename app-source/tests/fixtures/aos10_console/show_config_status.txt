@@ -1,0 +1,6 @@
+Config Status
+-------------
+Config Name  Compressed
+-----------  ----------
+Primary      No
+Backup       No

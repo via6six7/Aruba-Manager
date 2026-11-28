@@ -1,0 +1,3 @@
+ total: user   0% nice   0% system   0% idle  99% io   0% irq   1% softirq   1%
+  cpu0: user   0% nice   0% system   0% idle 100% io   0% irq   0% softirq   0%
+  cpu1: user   0% nice   0% system   0% idle  99% io   0% irq   1% softirq   0%

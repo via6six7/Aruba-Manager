@@ -1,0 +1,11 @@
+Primary Partition                 :1
+Primary Partition Build Time      :2025-07-28 18:51:45 UTC
+Primary Partition Build Version   :10.4.1.9_93201 LSR (Digitally Signed - Production Build)
+Backup Partition                  :0
+Backup Partition Build Time       :null
+Backup Partition Build Version    :null
+AP Images Classes
+-----------------
+Class
+-----
+Hercules

@@ -1,6 +1,6 @@
 # Upgrade to v0.1.4.5
 
-## Upgrading to package v0.1.5.2-alpha.1 from an earlier 0.1.4.5 package
+## Upgrading to package v0.1.5.2-alpha.2 from an earlier 0.1.4.5 package
 
 The application release number is unchanged, but this package adds four database migrations (`0004_backups`,
 `0005_diagnostics`, `0006_sites`, `0007_observations`). The migrate service applies them when the stack starts; they only

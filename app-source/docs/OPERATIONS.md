@@ -132,7 +132,7 @@ encrypted (AES-256-GCM with the master key, bound to the bundle id) on this appl
 
 | Kind | Commands | Time |
 |---|---|---|
-| Quick snapshot | `show version`, `about`, `summary`, `aps`, `ap-env`, `swarm state`, `clock`, `cpu`, `memory`, `image`, `fault`, `uplink`, `config-status`, `radio-mode-history`, `network` | seconds |
+| Quick snapshot | `show version`, `about`, `summary`, `aps`, `ap-env`, `swarm state`, `clock`, `cpu`, `memory`, `image`, `fault`, `config-status`, `radio-mode-history`, `network`, `ip interface brief`, `country-codes` | seconds |
 | Full support bundle | the snapshot plus `show tech-support` and `show tech-support supplemental` | minutes |
 
 - Only an administrator can start a collection, read a bundle or download it. The API accepts a profile name,
@@ -155,10 +155,10 @@ encrypted (AES-256-GCM with the master key, bound to the bundle id) on this appl
 - Bundles are covered by the database dump and need the master key to be read, exactly like backups. A bundle
   that fails its integrity check (wrong master key, damage) is reported as such and never shown.
 
-Not validated: no command in the lists has been run against more than one real access point. The AOS 10
-AP-325 lists `cpu`, `memory`, `image`, `fault`, `uplink`, `config-status`, `radio-mode-history`, `tech-support`
-and `support-commands` under `show ?`, but the argument forms and output of most of them have not been seen,
-and neither has anything from an AP-315 or AP-535 (assumed similar). Collection over **REST** has not been
+Validated on one real access point only: every snapshot command was run on an AP-325 (AOS 10.4.1.9) over its serial
+console and answered, with one exception that was removed from the list (`show uplink` is refused without arguments).
+`show tech-support` and its supplemental form have not been run on a real access point (over a 9600-baud console it would
+take far too long) and neither has anything from an AP-315 or AP-535 (assumed similar). Collection over **REST** has not been
 tried on a real access point and the REST `show-cmd` reply is limited by the response-size cap, so a large
 `show tech-support` is more likely to arrive complete over SSH.
 
@@ -258,9 +258,13 @@ backup and from the AP's own network table) with how many clients are on each.
 
 What was and was not seen on real hardware:
 
-- The `show summary` layout (labels, titled tables, blank cells) was taken from two real AP-325 captures, and the
-  parser is tested against both.
-- **`show clients` has never been captured.** Its table is read by its own header row: recognised headings (MAC, name,
+- The `show summary` layout (labels, titled tables, blank cells) was taken from three real AP-325 captures (Instant 8.10.0.24; a
+  factory AOS 10.4.1.9 AP, first without and then with a DHCP address), and the parser is tested against all of them.
+- **`show clients` has been captured with no clients only.** An AP-325 (AOS 10.4.1.9) with nobody connected printed a titled
+  table (`Client List`) with the header `Name, IP Address, MAC Address, OS, ESSID, Access Point, Channel, Type, Role, IPv6 Address,
+  Signal(dB), Speed (Mbps)` and the footer lines `Number of Clients :N` and `Info timestamp :N`, and the parser handles that
+  (the footer is never taken for a client; the AP's own count is kept and shown if it disagrees). **No row with a real client in it
+  has been seen**, so the cell formats (for example what Signal and Speed look like) are unconfirmed. The table is read by its own header row: recognised headings (MAC, name,
   IP, OS, SSID, AP, channel, type, role, signal, speed and common spellings) are mapped, every other column is kept as
   printed, and if no table with a MAC column is found nothing is guessed: the AP's raw answer is shown instead. A refused
   command is shown as refused. **Signal and speed are shown exactly as printed**, never converted, because their units
@@ -305,8 +309,8 @@ replaced.
 any signed-in user). When you capture a command's output, promote its entry from *listed* to *observed*, add the
 sanitised sample and the platform it came from, and the tests insist on that evidence (they also reject sample output
 on anything not observed, and any secret, MAC address, serial or private address in a sample). Configuration-syntax
-entries stay *expected* until a real running configuration has been seen. The first things worth capturing:
-`show running-config`, `show clock`, `show cpu`, `show memory`, `show uplink`, and anything from an AP-315 or AP-535.
+entries stay *expected* until a real running configuration has been seen. The first things worth capturing next:
+a row of `show clients` with a client connected, `show tech-support`, a configuration with an auth server, SNMP or a proxy set, and anything from an AP-315 or AP-535.
 
 ## Off-host copies
 

@@ -212,3 +212,45 @@ def test_proxy_credentials_without_a_keyword_are_masked_too():
     assert out["proxy"]["server"] == {"host": "proxy.example.net", "port": "3128"}
     assert "proxy server proxy.example.net 3128 <redacted> <redacted>" in out["proxy"]["lines"]
     assert "proxy auth <redacted> <redacted>" in out["proxy"]["lines"]
+
+
+# ------------------------------------------------------------------ the REAL factory running-config (AP-325, AOS 10.4.1.9)
+
+from pathlib import Path as _Path
+
+REAL_CFG = (_Path(__file__).parent / "fixtures" / "aos10_console" / "show_running_config.txt").read_text(encoding="utf-8")
+
+
+def test_the_real_factory_config_is_read_correctly():
+    out = analyze(REAL_CFG)
+    s = out["summary"]
+    assert (s["auth_servers"], s["ssids"], s["ssids_open"], s["ssids_dot1x"], s["access_rules"]) == (0, 1, 1, 0, 3)
+    ssid = out["ssids"][0]
+    assert (ssid["profile"], ssid["type"], ssid["opmode"], ssid["authentication"], ssid["dot1x"], ssid["captive_portal"]) == ("SetMeUp", "employee", "opensystem", "Open (no encryption)", False, None)
+    assert ssid["captive_portal_off"] is True          # the line says 'captive-portal disable': no portal, and the guest-networks panel must not list this SSID
+    assert ssid["essid"] == "SetMeUp$APMAC3" and ssid["vlan"] == "guest" and ssid["rf_band"] == "2.4" and ssid["mac_authentication"] is None
+    assert {r["name"]: r["rule_count"] for r in out["access_rules"]} == {"SetMeUp": 4, "default_wired_port_profile": 1, "wired-SetMeUp": 4}
+    assert len(out["syslog"]["levels"]) == 7 and out["syslog"]["levels"][0] == "syslog-level warn ap-debug" and out["syslog"]["servers"] == []
+    assert out["snmp"]["recognised"] is False and out["proxy"]["recognised"] is False
+
+
+def test_real_config_secrets_never_surface_and_nothing_is_hidden():
+    out = analyze(REAL_CFG)
+    dump = json.dumps(out)
+    assert "0" * 40 not in dump and "<redacted>" in dump                                  # the (zero-filled) key and password hash lines are masked
+    headers = {b["header"] for b in out["other_blocks"]}
+    assert {"terminal-access", "web-server", "hash-mgmt-password", "inbound-firewall", "cluster-security"} <= headers
+    assert "virtual-controller-key <redacted>" in headers and "hash-mgmt-user admin password <redacted>" in headers
+    assert out["summary"]["recognised_blocks"] + len(out["other_blocks"]) == out["summary"]["total_blocks"]
+
+
+@pytest.mark.parametrize("word", ["disable", "disabled", "off", "no", "none", "DISABLE"])
+def test_a_captive_portal_that_is_switched_off_is_not_a_portal(word):
+    ssid = analyze(f"wlan ssid-profile P\n essid E\n opmode opensystem\n captive-portal {word}\n")["ssids"][0]
+    assert ssid["captive_portal"] is None and ssid["captive_portal_off"] is True
+
+
+@pytest.mark.parametrize("line,expected", [(" captive-portal internal\n", "internal"), (" captive-portal external\n", "external"), ("", None)])
+def test_a_named_captive_portal_is_kept_and_a_missing_line_is_not_off(line, expected):
+    ssid = analyze(f"wlan ssid-profile P\n essid E\n opmode opensystem\n{line}")["ssids"][0]
+    assert ssid["captive_portal"] == expected and ssid["captive_portal_off"] is False

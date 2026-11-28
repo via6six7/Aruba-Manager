@@ -1,4 +1,4 @@
-ARUBA STANDALONE MANAGER INSTALLER v0.1.5.2-alpha.1
+ARUBA STANDALONE MANAGER INSTALLER v0.1.5.2-alpha.2
 PRODUCTION-CANDIDATE ALPHA
 
 1. Delete or rename every previously extracted installer folder.
@@ -30,17 +30,21 @@ set inside the application containers, so AP-management traffic stays direct.
 Required destinations: archive.ubuntu.com, security.ubuntu.com, download.docker.com,
 cgr.dev, pypi.org, files.pythonhosted.org.
 
-THIS RELEASE (v0.1.5.2-alpha.1)
+THIS RELEASE (v0.1.5.2-alpha.2)
 - Adds scheduled backups with change history and off-host copies, Diagnostics (health findings and support bundles),
   Sites & Maps (floor plans and a predicted heat map), read-only Security / Network Services / Guests & Clients pages
   with live readings from the AP, and a searchable Help & CLI guide. Keeps the v0.1.5.1-alpha.2 freeze fix.
 - The installer is unchanged except for its version label and rebuilt binaries. The application release number stays 0.1.4.5.
 - FIRST THINGS TO TRY on the new VM (details in ACCEPTANCE-CHECKLIST.md): add and trust your AP, take a backup, open
   Diagnostics, press "Refresh from AP" on Guests & Clients, and open "Help & CLI guide".
-- KNOWN LIMITS: the heat map is a planning estimate, not a measurement. The `show clients` layout and the configuration
-  stanza names used by the Security / Network Services configuration sections have never been seen on real hardware and are
-  read defensively (unrecognised output is shown as printed, never guessed). Only an AP-325 has been captured.
-  This package has not been installed on a Proxmox host by the person who built it; see VALIDATION-RESULTS.txt.
+- SINCE v0.1.5.2-alpha.1: use this package, not alpha.1. A real AP-325 (AOS 10.4.1.9) was connected over its serial console and
+  every quick-snapshot command was run on it. That found and fixed (1) a client table that showed two bogus clients when the
+  AP had none, (2) a factory SSID listed as a guest network because its configuration says `captive-portal disable`, and (3) a
+  snapshot command (`show uplink`) the AP refuses; 34 Help entries are now labelled "seen on your AP".
+- KNOWN LIMITS: the heat map is a planning estimate, not a measurement. No `show clients` row with a real client in it has been
+  seen, and the configuration stanzas for an auth server, SNMP and an HTTP proxy have never been seen on real hardware; they
+  are read defensively (unrecognised output is shown as printed, never guessed). Only an AP-325 has been captured.
+  This package had not been installed on a Proxmox host when it was built; see VALIDATION-RESULTS.txt.
 
 THIS REPAIR
 - v0.1.5.1-alpha.2: fixes the web GUI freeze. The API froze on the first browser request for

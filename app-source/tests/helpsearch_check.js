@@ -59,10 +59,10 @@ test('typing only the start of a word finds it (search as you type)', () => {
 });
 
 test('the command index finds what the AP listed, with its own description', () => {
-  assert.strictEqual(top('clients')[0], 'c-listed-clients');
-  assert.ok(top('dynamic dns', {}, 5).includes('c-listed-clients'));       // the AP's own (odd) description is searchable
-  assert.strictEqual(top('show cpu')[0], 'c-listed-cpu');
-  assert.ok(ids('radio mode history').includes('c-listed-radio-mode-history'));
+  assert.strictEqual(top('clients')[0], 'c-clients');
+  assert.ok(top('dynamic dns', {}, 5).includes('c-clients'));       // the AP's own (odd) description is searchable
+  assert.strictEqual(top('show cpu')[0], 'c-cpu');
+  assert.ok(ids('radio mode history').includes('c-radio-mode-history'));
   assert.ok(ids('valid channels').includes('c-listed-valid-channels'));
 });
 

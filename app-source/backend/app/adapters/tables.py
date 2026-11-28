@@ -130,6 +130,20 @@ CLIENT_FIELDS: dict[str, set[str]] = {
 }
 _KEY_TO_FIELD = {k: field for field, keys in CLIENT_FIELDS.items() for k in keys}
 _NUMBER = re.compile(r"^\s*(-?\d+(?:\.\d+)?)")
+_MAC = re.compile(r"^(?:[0-9a-fA-F]{2}([:\-])[0-9a-fA-F]{2}(?:\1[0-9a-fA-F]{2}){4}|[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}|[0-9a-fA-F]{12})$")
+_CLIENT_COUNT = re.compile(r"(?im)^\s*Number of Clients\s*:\s*(\d+)\s*$")
+
+
+def _plausible_client_row(row: dict[str, str]) -> bool:
+    """A client row has a MAC. The real AP prints "Number of Clients   :N" and "Info timestamp      :N" straight under
+    the table header (no blank line), and a column-cut would turn those into rows. A MAC-shaped cell passes; a cell of
+    prose (spaces, colons mid-sentence) does not; an odd but compact value is given the benefit of the doubt."""
+    mac = (row.get("mac") or "").strip()
+    if not mac:
+        return False
+    if _MAC.match(mac):
+        return True
+    return len(mac) <= 24 and " " not in mac and mac.count(":") != 1
 
 
 def analyze_clients(text: str | None) -> dict[str, Any]:
@@ -145,25 +159,31 @@ def analyze_clients(text: str | None) -> dict[str, Any]:
             break
     base = {"raw": raw_kept, "raw_truncated": raw_truncated}
     if chosen is None:
-        return {**base, "parsed": False, "columns": [], "rows": [], "count": 0, "truncated_rows": False}
+        return {**base, "parsed": False, "columns": [], "rows": [], "count": 0, "reported_count": None, "truncated_rows": False}
     columns, rows = [], []
     for key, header in zip(chosen["keys"], chosen["headers"]):
         field = _KEY_TO_FIELD.get(key)
         if _SECRET_LABEL.search(header):
             continue
         columns.append({"key": field or key, "header": header, "mapped": field is not None})
-    seen = set()
-    for source in chosen["rows"][:MAX_CLIENT_ROWS]:
+    reported = _CLIENT_COUNT.search(raw)
+    reported_count = int(reported.group(1)) if reported else None
+    candidates = chosen["rows"]
+    for source in candidates[:MAX_CLIENT_ROWS]:
         row = {}
         for key, header in zip(chosen["keys"], chosen["headers"]):
             if _SECRET_LABEL.search(header):
                 continue
             row[_KEY_TO_FIELD.get(key) or key] = source.get(key, "")
-        if not any(str(v).strip() for v in row.values()):
+        if not any(str(v).strip() for v in row.values()) or not _plausible_client_row(row):
             continue
         if "signal" in row:
             m = _NUMBER.match(row["signal"])
             row["signal_number"] = float(m.group(1)) if m else None
         rows.append(row)
-        seen.add(row.get("mac", ""))
-    return {**base, "parsed": True, "columns": columns, "rows": rows, "count": len(rows), "truncated_rows": len(chosen["rows"]) > MAX_CLIENT_ROWS}
+    if reported_count is not None and len(rows) > reported_count:
+        rows = rows[:reported_count]          # the AP's own count wins over anything the column-cut let through
+    return {
+        **base, "parsed": True, "columns": columns, "rows": rows, "count": len(rows), "reported_count": reported_count,
+        "truncated_rows": len(candidates) > MAX_CLIENT_ROWS,
+    }
