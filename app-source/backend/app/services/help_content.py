@@ -23,7 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-CONTENT_VERSION = "2026.11.22.4"
+CONTENT_VERSION = "2026.11.23.1"
 
 LEVELS = [
     {"key": "observed", "label": "Seen on your AP", "meaning": "Output of this command was captured from a real access point in this project. This is the strongest evidence available; it still covers only the models and firmware listed."},
@@ -38,7 +38,7 @@ KINDS = [
     {"key": "concept", "label": "Config syntax"},
     {"key": "troubleshooting", "label": "Troubleshooting"},
 ]
-VALID_PAGES = {"dashboard", "aps", "sites", "security", "netsvc", "clusters", "firmware", "guests", "platforms", "wireless", "deployments", "compliance", "credentials", "backups", "diagnostics", "jobs", "audit", "help"}
+VALID_PAGES = {"dashboard", "aps", "sites", "security", "netsvc", "radius", "clusters", "firmware", "guests", "platforms", "wireless", "deployments", "compliance", "credentials", "backups", "diagnostics", "jobs", "audit", "help"}
 
 _SEEN_A = "AP-325 on Instant 8.10.0.24 (a one-AP cluster's conductor)"
 _SEEN_B = "AP-325 on AOS 10.4.1.9 LSR (factory-fresh, over the console)"
@@ -388,7 +388,7 @@ _EXPECTED = [
     E("x-auth-server", "concept", "wlan auth-server (RADIUS and similar)", "An authentication server definition an SSID can use; the AP does not check that an SSID names one that exists.",
       ["Seen on a real AP-325 as a block headed 'wlan auth-server <name>' with ip, port, acctport and key lines. The key is a shared secret and is never displayed.",
        "An SSID refers to a server with 'auth-server <name>'. The AP accepts a name that does not exist (a WPA2-Enterprise SSID pointing at a missing server was committed and read back as written), so this application checks the name against the AP's configuration before it sends anything. The AP's built-in server is called InternalServer and has no 'wlan auth-server' block."],
-      category="Config syntax", verification="observed", evidence="Block written to and read back from an AP-325 on AOS 10.4.1.10 on 2026-11-22.", platforms=[_SEEN_B], tags=["radius", "auth server", "aaa", "shared secret", "802.1x"], related=["x-ssid-profile", "g-security-pages"], app_link=link("netsvc", "Open Network Services"),
+      category="Config syntax", verification="observed", evidence="Block written to and read back from an AP-325 on AOS 10.4.1.10 on 2026-11-22.", platforms=[_SEEN_B], tags=["radius", "auth server", "aaa", "shared secret", "802.1x"], related=["x-ssid-profile", "g-security-pages", "g-radius"], app_link=link("netsvc", "Open Network Services"),
       example="wlan auth-server RadTest\n ip 198.51.100.10\n port 1812\n acctport 1813\n key <secret>"),
     E("x-access-rule", "concept", "wlan access-rule (roles and firewall rules)", "Ordered rules that permit or deny traffic for a role or SSID.",
       ["Confirmed on a real factory configuration: blocks headed 'wlan access-rule <name>' with an 'index' line and 'rule <src> <dst> match <protocol> <port> <port> permit|deny' lines. Three were present: the factory SSID's, the default wired port's and a wired SSID's.",
@@ -654,7 +654,33 @@ _ALPHA8 = [
       related=["g-firmware", "x-upgrade-image"], app_link=link("firmware", "Open Firmware")),
 ]
 
+# ---------------------------------------------------------------------------------------------------------------
+# v0.1.5.2-alpha.10: the hosted RADIUS server
+# ---------------------------------------------------------------------------------------------------------------
+_ALPHA10 = [
+    E("g-radius", "guide", "The RADIUS server on this VM", "An optional FreeRADIUS server run by this manager, for WPA2/WPA3-Enterprise (PEAP) and MAC authentication on your own access points.",
+      ["Turn it on at RADIUS: the manager creates a private certificate authority and a server certificate, and writes the server's configuration (clients, users, MAC list). The server is FreeRADIUS in its own container, listening on UDP 1812 (authentication) and 1813 (accounting) of the VM, reachable from your AP networks only. The container is optional: the installer builds it when the VM can reach Docker Hub, and the manager works without it.",
+       "Users sign in with PEAP and MSCHAPv2 (a user name and password). The password is kept only as an encrypted NT hash, which is what MSCHAPv2 needs: nobody, including an administrator, can read a password back. An NT hash is a weak, unsalted hash by today's standards, so use long passwords and protect the VM and its backups.",
+       "Each access point you add is a RADIUS client with its own random shared secret. The secret is stored encrypted and shown only after you type your own password again; that is recorded in the audit log, and five wrong passwords in ten minutes lock it for a while. 'Write to the access point' adds a profile named manager-radius (this server's address, both ports and that AP's secret) to the AP in one guarded step that is read back and rolled back if it does not match; then an SSID that names manager-radius uses it.",
+       "Devices must trust the server: download the CA certificate and install it on each device, and tell the device to validate the server against it. A device that accepts any certificate can be fooled by anyone offering a server of the same name. The server certificate carries the name you typed when turning the server on.",
+       "The MAC allow-list accepts the addresses you list, with an optional VLAN. A MAC address is not a secret and can be copied: use it only for devices that cannot do 802.1X.",
+       "A new configuration is checked by the server container before it replaces the running one; if the check fails the old one keeps running and the RADIUS page says so. 'Applying' means the manager is ahead of the server; 'Not reporting' means the server container is not running or has not written its status.",
+       "NOT validated end to end: the container has not been started with a real access point and a real device during this application's testing (the machine it was built on could not pull images). What is tested: the generated files, the NT hash against published test vectors, the certificates, the API and its audit trail, and the AP settings written for manager-radius, against imitation access points. Try it with one lab SSID before relying on it.",
+       "A VM installed before alpha.10 has no RADIUS firewall rule or container: reinstall, or open UDP 1812 and 1813 from your AP networks, set RADIUS_BIND_ADDRESS and RADIUS_PUBLIC_HOST to the VM's address in /opt/aruba-manager/.env, and run `docker compose --profile radius up -d --build radius` in /opt/aruba-manager."],
+      category="Security & services", verification="manager", evidence="Configuration, hashes, certificates and API are tested; the FreeRADIUS container itself has not been run against a real AP.", tags=["radius", "freeradius", "peap", "mschapv2", "802.1x", "mac authentication", "shared secret", "certificate", "wpa2-enterprise", "wpa3-enterprise", "auth server"],
+      related=["x-auth-server", "t-radius-not-running", "g-security-pages"], app_link=link("radius", "Open RADIUS"),
+      warning="Optional and not yet proven on real hardware: start with one lab SSID."),
+    E("t-radius-not-running", "troubleshooting", "The RADIUS server shows 'Not reporting' or devices cannot sign in", "Work from the VM outward: is the container there, did it accept the configuration, can the AP reach it, do the secrets match.",
+      ["'Not reporting' with the server turned on: the container is not running. On the VM, in /opt/aruba-manager: `docker image ls aruba-manager-radius` (missing means the installer could not build it; run `docker compose --profile radius build radius` where Docker Hub is reachable) and `docker compose --profile radius up -d radius`, then `docker compose --profile radius logs radius`.",
+       "'Rejected the new configuration': the container checked the files the manager wrote and refused them; the message carries the first lines of the error, and the previous configuration is still running. Change what you last changed (a user, a MAC address, a client) or rotate the certificate, and read the container log.",
+       "Devices fail but the server is 'Running the current configuration': check that the AP has a profile named manager-radius with this VM's address (Network Services shows it) and that the SSID names it; that UDP 1812 and 1813 are open from the AP's network to the VM; and that the AP's shared secret matches (Show secret). RADIUS drops a request with the wrong secret without an answer, so the AP simply sees no reply. The server also recognises an access point only by the source address of its requests: the manager lists the AP's management address, so an AP that reaches the VM through NAT, or sends RADIUS from another address (an Instant cluster can use its virtual controller address), is ignored; the container log then says it ignored a request from an unknown client.",
+       "A device that connects but is refused after the password: look at the user's state (disabled or expired), the password (the manager cannot show it; set a new one), and the VLAN. A device that refuses the server's certificate has not been given the CA certificate, or the name it validates differs from the name in the certificate.",
+       "An expired or soon-to-expire server certificate is shown on the RADIUS page: Rotate server certificate issues a new one signed by the same CA, so devices that trust the CA keep working."],
+      category="Troubleshooting", verification="manager", evidence="Written from the design; the container has not been exercised against a real AP, so a symptom not listed here is likely.", tags=["radius", "not reporting", "rejected", "udp 1812", "shared secret", "peap", "certificate", "freeradius"],
+      related=["g-radius", "x-auth-server"], app_link=link("radius", "Open RADIUS")),
+]
+
 @lru_cache(maxsize=1)
 def build_help() -> dict[str, Any]:
-    entries = _GUIDES + _TROUBLE + _OBSERVED + _OBSERVED_2 + _OBSERVED_3 + _ALPHA7 + _ALPHA8 + _EXPECTED + _RECIPES + _listed_entries()
+    entries = _GUIDES + _TROUBLE + _OBSERVED + _OBSERVED_2 + _OBSERVED_3 + _ALPHA7 + _ALPHA8 + _ALPHA10 + _EXPECTED + _RECIPES + _listed_entries()
     return {"version": CONTENT_VERSION, "levels": LEVELS, "kinds": KINDS, "entries": entries}

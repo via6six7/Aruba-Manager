@@ -85,6 +85,22 @@ fw_port = values.get("FW_PORT", "8089").strip()
 if not fw_port.isdigit() or not (1024 <= int(fw_port) <= 65535) or fw_port == values.get("HTTPS_PORT", "8443").strip():
     raise SystemExit("preflight failed: FW_PORT must be 1024-65535 and different from HTTPS_PORT")
 
+radius_raw = values.get("RADIUS_BIND_ADDRESS", "127.0.0.1").strip()
+try:
+    radius_bind = ipaddress.ip_address(radius_raw)
+except ValueError as exc:
+    raise SystemExit("preflight failed: RADIUS_BIND_ADDRESS must be a literal IP address") from exc
+if radius_bind.is_unspecified and not enabled(values, "ALLOW_WILDCARD_BIND"):
+    raise SystemExit("preflight failed: wildcard RADIUS bind requires an explicit ALLOW_WILDCARD_BIND=true risk decision")
+if radius_bind.is_multicast:
+    raise SystemExit("preflight failed: RADIUS_BIND_ADDRESS cannot be multicast")
+for radius_name, radius_default in (("RADIUS_AUTH_PORT", "1812"), ("RADIUS_ACCT_PORT", "1813")):
+    radius_port = values.get(radius_name, radius_default).strip()
+    if not radius_port.isdigit() or not (1024 <= int(radius_port) <= 65535):
+        raise SystemExit(f"preflight failed: {radius_name} must be 1024-65535")
+if values.get("RADIUS_AUTH_PORT", "1812").strip() == values.get("RADIUS_ACCT_PORT", "1813").strip():
+    raise SystemExit("preflight failed: RADIUS_AUTH_PORT and RADIUS_ACCT_PORT must differ")
+
 hosts = [item.strip() for item in values.get("ALLOWED_HOSTS", "").split(",") if item.strip()]
 if not hosts:
     raise SystemExit("preflight failed: ALLOWED_HOSTS cannot be empty")

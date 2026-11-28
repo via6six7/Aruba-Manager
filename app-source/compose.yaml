@@ -37,6 +37,9 @@ x-app-environment: &app-environment
   FIRMWARE_TOKEN_MINUTES: ${FIRMWARE_TOKEN_MINUTES:-45}
   FIRMWARE_POLL_SECONDS: ${FIRMWARE_POLL_SECONDS:-15}
   FIRMWARE_UPGRADE_TIMEOUT_MINUTES: ${FIRMWARE_UPGRADE_TIMEOUT_MINUTES:-30}
+  RADIUS_PUBLIC_HOST: ${RADIUS_PUBLIC_HOST:-}
+  RADIUS_AUTH_PORT: ${RADIUS_AUTH_PORT:-1812}
+  RADIUS_ACCT_PORT: ${RADIUS_ACCT_PORT:-1813}
   PLATFORM_CATALOG_OVERLAY_FILE: ${PLATFORM_CATALOG_OVERLAY_FILE:-}
   PLATFORM_CATALOG_OVERLAY_SHA256: ${PLATFORM_CATALOG_OVERLAY_SHA256:-}
 
@@ -158,6 +161,8 @@ services:
     volumes:
       - ./platforms:/etc/aruba-manager/platforms:ro
       - firmware_images:/data/firmware
+      - radius_managed:/data/radius
+      - radius_status:/data/radius-status:ro
     networks:
       - edge
       - data
@@ -220,6 +225,33 @@ services:
       start_period: 10s
     <<: *app-security
 
+  # OPTIONAL hosted RADIUS server (compose profile `radius`: `docker compose --profile radius up -d radius`). The manager writes its configuration into the
+  # radius_managed volume; this container reads it (read-only), checks it with `radiusd -XC` and only then reloads. It has no database, no secret of the
+  # manager's and no access to the stored keys: it holds the files it needs to answer (client secrets, password hashes, its own certificate key).
+  # NOT VALIDATED by this project's tests: the image could not be pulled where the package was built.
+  radius:
+    profiles: ["radius"]
+    build:
+      context: ./radius
+    image: aruba-manager-radius:0.1.4.5
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "${RADIUS_BIND_ADDRESS:-127.0.0.1}:${RADIUS_AUTH_PORT:-1812}:1812/udp"
+      - "${RADIUS_BIND_ADDRESS:-127.0.0.1}:${RADIUS_ACCT_PORT:-1813}:1813/udp"
+    volumes:
+      - radius_managed:/managed:ro
+      - radius_status:/status
+    networks:
+      - ap_mgmt
+    healthcheck:
+      test: ["CMD-SHELL", "test -e /tmp/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    <<: *app-security
+
 secrets:
   postgres_admin_password:
     file: ./secrets/postgres_admin_password
@@ -240,6 +272,8 @@ volumes:
   postgres_data:
   firmware_images:
   firmware_tokens:
+  radius_managed:
+  radius_status:
 
 networks:
   edge:

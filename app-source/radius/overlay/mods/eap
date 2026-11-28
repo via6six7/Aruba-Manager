@@ -1,0 +1,29 @@
+# EAP for 802.1X: PEAP with MS-CHAPv2 inside. The certificate files are the ones the manager generated; the server does nothing with them but read them.
+eap {
+	default_eap_type = peap
+	timer_expire = 60
+	ignore_unknown_eap_types = no
+	cisco_accounting_username_bug = no
+	max_sessions = ${max_requests}
+
+	tls-config tls-common {
+		private_key_file = /managed/server.key
+		certificate_file = /managed/server.pem
+		ca_file = /managed/ca.pem
+		cipher_server_preference = no
+		tls_min_version = "1.2"
+		tls_max_version = "1.2"
+	}
+
+	peap {
+		tls = tls-common
+		default_eap_type = mschapv2
+		copy_request_to_tunnel = no
+		# yes: the VLAN a user is given (reply attributes from the inner tunnel's users file) must reach the access point in the Access-Accept.
+		use_tunneled_reply = yes
+		virtual_server = "inner-tunnel"
+	}
+
+	mschapv2 {
+	}
+}

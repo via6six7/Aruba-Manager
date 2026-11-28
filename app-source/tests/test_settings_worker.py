@@ -292,3 +292,27 @@ def test_a_failed_settings_change_does_not_mark_the_ap_as_in_error(lab):
     db.expire_all()
     row = db.get(AccessPoint, ap.id)
     assert row.status == "online" and not row.last_error                       # the job failed; the AP is fine and says nothing is wrong with it
+
+
+def test_a_radius_server_is_written_verified_and_its_secret_stays_out_of_every_record(lab):
+    db, make, fakes = lab
+    ap = make("10.70.13.1")
+    job = queue(db, "auth_server", [ap], {"add": [{"name": "manager-radius", "ip": "198.51.100.10", "port": 1812, "acctport": 1813, "key": "E2eRadiusKey12345"}]})
+    assert "E2eRadiusKey12345" not in repr(job.payload) and "secrets_enc" in job.payload
+    assert run(db, job) is None
+    [target] = result_of(db, job)["targets"]
+    assert target["status"] == "applied" and "key <redacted>" in target["commands"] and "E2eRadiusKey12345" not in repr(target)
+    server = S.parse_current(fakes[ap.id].backup())["auth_servers"]["manager-radius"]
+    assert (server["ip"], server["port"], server["acctport"], server["has_key"]) == ("198.51.100.10", 1812, 1813, True)
+    db.expire_all()
+    everything = repr(db.get(Job, job.id).payload) + repr(db.get(Job, job.id).result) + repr([(e.action, e.details) for e in db.scalars(select(AuditEvent))])
+    assert "E2eRadiusKey12345" not in everything
+
+
+def test_a_radius_server_the_ap_silently_ignores_is_detected_and_taken_out_again(lab):
+    db, make, fakes = lab
+    ap = make("10.70.13.2", FakeSettingsAP(ignore=("ip",)))
+    job = queue(db, "auth_server", [ap], {"add": [{"name": "manager-radius", "ip": "198.51.100.10", "key": "E2eRadiusKey12345"}]})
+    assert isinstance(run(db, job), SettingsFailed)
+    [target] = result_of(db, job)["targets"]
+    assert target["status"] == "rolled_back" and "manager-radius" not in S.parse_current(fakes[ap.id].backup())["auth_servers"]

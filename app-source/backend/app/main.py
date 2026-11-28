@@ -106,6 +106,7 @@ from app.services import ap_settings, settings_jobs
 from app.services import firmware_jobs, firmware_library as fwlib
 from app.services.firmware import FirmwareError, clean_metadata
 from app.services.clusters import build_clusters
+from app.radius_api import router as radius_router
 from app.services.netconfig import analyze as analyze_netconfig
 from app.services.help_content import build_help
 from app.services.observations import load_observations
@@ -1860,6 +1861,9 @@ def read_network_config(ap_id: str, _: AuthContext = Depends(require_admin), db:
         "backup": {"id": backup.id, "created_at": backup.created_at, "change_source": backup.change_source, "reason": backup.reason},
         "analysis": analyze_netconfig(configuration),
     }
+
+
+app.include_router(radius_router)
 
 
 @app.get("/api/v1/clusters")

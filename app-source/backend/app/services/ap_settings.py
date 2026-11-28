@@ -28,7 +28,7 @@ CATEGORIES = ("ap-debug", "network", "security", "system", "user", "user-debug",
 LEVEL_INPUT = {"emergency": "emerg", "alert": "alert", "critical": "crit", "error": "err", "warn": "warn", "notice": "notice", "info": "info", "debug": "debug"}
 _LEVEL_ALIASES = {"emerg": "emergency", "crit": "critical", "err": "error", "warning": "warn"}
 SNMP_VERSIONS = ("2c",)          # v2c was written and read back; v1 and v3 trap hosts are not offered until they have been
-GROUPS = ("ntp", "syslog", "proxy", "snmp", "time", "banner", "ap")
+GROUPS = ("ntp", "syslog", "proxy", "snmp", "time", "banner", "auth_server", "ap")
 
 _HOSTNAME = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\Z")
 _DOTTED = re.compile(r"^\d{1,3}(\.\d{1,3}){3}\Z")
@@ -39,6 +39,7 @@ _USER = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,31}\Z")
 # Characters that cannot change what the CLI does with a word: no whitespace, no '?' (help), no quotes, no control characters.
 _SECRET_WORD = re.compile(r"^[A-Za-z0-9._~@#%^*+=:/,-]+\Z")
 _BANNER = re.compile(r"^[\x20-\x7e]{1,255}\Z")
+_SERVER_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,31}\Z")
 
 
 class SettingsError(ValueError):
@@ -53,8 +54,8 @@ class Plan:
     unrestorable: list[str] = field(default_factory=list)  # what an undo cannot bring back (hashed secrets)
 
     def add(self, command: str, shown: str | None = None) -> None:
-        if command in self.commands:
-            return                       # the runner keys results by command line, so a repeat would hide a refusal
+        if command in self.commands and command != "exit":
+            return                       # the runner keys results by command line, so a repeat would hide a refusal (a sub-mode's "exit" can repeat)
         self.commands.append(command)
         self.shown.append(shown if shown is not None else command)
 
@@ -143,11 +144,32 @@ def parse_current(configuration: str, *, reveal: bool = False) -> dict[str, Any]
         "time": {"timezone": None, "hour": None, "minute": None},
         "banner": {"motd": None},
         "ap": {"name": None, "led_off": False, "telnet": False},
+        "auth_servers": {},
+        "_ssid_refs": {},
     }
+    block: tuple[str, str] | None = None          # (kind, name) of the top-level block the current indented line belongs to
     for line in normalize_lines(configuration or ""):
         if line != line.lstrip():
-            continue                      # only top-level statements; nested blocks (ssid profiles, rules) have other meanings for these words
+            # A line inside a block. Only two kinds of block matter here: a RADIUS server definition and an SSID profile (which names the server it uses).
+            parts = line.split()
+            if block and block[0] == "auth-server":
+                entry = state["auth_servers"][block[1]]
+                if parts[0] == "ip" and len(parts) > 1:
+                    entry["ip"] = parts[1]
+                elif parts[0] in ("port", "acctport") and len(parts) > 1 and parts[1].isdigit():
+                    entry[parts[0]] = int(parts[1])
+                elif parts[0] == "key":
+                    entry["has_key"] = True
+            elif block and block[0] == "ssid" and parts[0] == "auth-server" and len(parts) > 1:
+                state["_ssid_refs"].setdefault(parts[1], []).append(block[1])
+            continue                      # only top-level statements below; nested blocks (ssid profiles, rules) have other meanings for these words
         tokens = line.split()
+        block = None
+        if tokens[:2] == ["wlan", "auth-server"] and len(tokens) > 2:
+            block = ("auth-server", tokens[2])
+            state["auth_servers"].setdefault(tokens[2], {"ip": None, "port": None, "acctport": None, "has_key": False})
+        elif tokens[:2] == ["wlan", "ssid-profile"] and len(tokens) > 2:
+            block = ("ssid", tokens[2])
         head = tokens[0].lower()
         rest = len(tokens)
         if head == "ntp-server" and rest >= 2:
@@ -186,6 +208,9 @@ def parse_current(configuration: str, *, reveal: bool = False) -> dict[str, Any]
             state["ap"]["led_off"] = True
         elif head == "telnet-server" and rest == 1:
             state["ap"]["telnet"] = True
+    for name, entry in state["auth_servers"].items():
+        entry["used_by"] = sorted(state["_ssid_refs"].get(name, []))
+    del state["_ssid_refs"]
     return state
 
 
@@ -498,9 +523,75 @@ def _verify_ap(after: dict, des: dict) -> list[str]:
     return problems
 
 
-_CLEAN = {"ntp": _clean_ntp, "syslog": _clean_syslog, "proxy": _clean_proxy, "snmp": _clean_snmp, "time": _clean_time, "banner": _clean_banner, "ap": _clean_ap}
-_PLAN = {"ntp": _plan_ntp, "syslog": _plan_syslog, "proxy": _plan_proxy, "snmp": _plan_snmp, "time": _plan_time, "banner": _plan_banner, "ap": _plan_ap}
-_VERIFY = {"ntp": _verify_ntp, "syslog": _verify_syslog, "proxy": _verify_proxy, "time": _verify_time, "banner": _verify_banner, "ap": _verify_ap}
+def _clean_auth_server(desired: dict) -> dict:
+    _only(desired, {"add", "remove"}, "auth_server")
+    out: dict[str, Any] = {"add": [], "remove": []}
+    adds = desired.get("add") or []
+    if not isinstance(adds, list) or len(adds) > 8:
+        raise SettingsError("RADIUS servers to add: a list of at most 8 was expected")
+    for item in adds:
+        if not isinstance(item, dict) or set(item) - {"name", "ip", "port", "acctport", "key"}:
+            raise SettingsError("a RADIUS server needs a name, an address, a port, an accounting port and a shared secret")
+        name = _text(item.get("name"))
+        if not name or not _SERVER_NAME.match(name):
+            raise SettingsError("RADIUS server name: letters, digits . _ - , starting with a letter, up to 32 characters")
+        address = host_value(item.get("ip"), "RADIUS server address")
+        if not address:
+            raise SettingsError("RADIUS server address: an IPv4 address or host name is needed")
+        acct = item.get("acctport", 1813)
+        out["add"].append({"name": name, "ip": address, "port": _int(item.get("port", 1812), "RADIUS port", 1, 65535),
+                           "acctport": None if acct in (None, "") else _int(acct, "RADIUS accounting port", 1, 65535), "key": _secret_word(item.get("key"), "RADIUS shared secret", low=8, high=64)})
+    removes = desired.get("remove") or []
+    if not isinstance(removes, list) or len(removes) > 8 or any(not isinstance(n, str) or not _SERVER_NAME.match(n) for n in removes):
+        raise SettingsError("RADIUS servers to remove: a list of profile names was expected")
+    out["remove"] = list(removes)
+    return out
+
+
+def _plan_auth_server(cur: dict, des: dict, plan: Plan) -> None:
+    for item in des["add"]:
+        existing = cur["auth_servers"].get(item["name"])
+        plan.add(f"wlan auth-server {item['name']}")
+        plan.add(f"ip {item['ip']}")
+        plan.add(f"port {item['port']}")
+        if item["acctport"] is not None:
+            plan.add(f"acctport {item['acctport']}")
+        plan.add(f"key {item['key']}", f"key {SECRET_MASK}")
+        plan.add("exit")
+        if existing is not None:
+            plan.warnings.append(f"The RADIUS server profile {item['name']} already exists and is rewritten; its previous shared secret is not recoverable.")
+            plan.unrestorable.append(f"previous settings of RADIUS server {item['name']}")
+    for name in des["remove"]:
+        existing = cur["auth_servers"].get(name)
+        if existing is None:
+            continue
+        if existing.get("used_by"):
+            plan.warnings.append(f"RADIUS server {name} is NOT removed: SSID profile(s) {', '.join(existing['used_by'])} use it. Change those first.")
+            continue
+        plan.add(f"no wlan auth-server {name}")
+        plan.warnings.append(f"RADIUS server {name} is removed; its shared secret cannot be restored by an undo.")
+        plan.unrestorable.append(f"RADIUS server {name}")
+
+
+def _verify_auth_server(after: dict, des: dict, before: dict | None = None) -> list[str]:
+    problems = []
+    for item in des["add"]:
+        got = after["auth_servers"].get(item["name"])
+        if got is None:
+            problems.append(f"RADIUS server {item['name']} is not in the AP's configuration")
+            continue
+        if (got["ip"] or "").lower() != item["ip"] or got["port"] != item["port"] or (item["acctport"] is not None and got["acctport"] != item["acctport"]) or not got["has_key"]:
+            problems.append(f"RADIUS server {item['name']} is stored as {got['ip']}:{got['port']} (accounting {got['acctport']}, secret {'set' if got['has_key'] else 'missing'}), not as asked")
+    for name in des["remove"]:
+        was = (before or {}).get("auth_servers", {}).get(name)
+        if was is not None and not was.get("used_by") and name in after["auth_servers"]:
+            problems.append(f"RADIUS server {name} is still in the AP's configuration")
+    return problems
+
+
+_CLEAN = {"ntp": _clean_ntp, "syslog": _clean_syslog, "proxy": _clean_proxy, "snmp": _clean_snmp, "time": _clean_time, "banner": _clean_banner, "ap": _clean_ap, "auth_server": _clean_auth_server}
+_PLAN = {"ntp": _plan_ntp, "syslog": _plan_syslog, "proxy": _plan_proxy, "snmp": _plan_snmp, "time": _plan_time, "banner": _plan_banner, "ap": _plan_ap, "auth_server": _plan_auth_server}
+_VERIFY = {"ntp": _verify_ntp, "syslog": _verify_syslog, "proxy": _verify_proxy, "time": _verify_time, "banner": _verify_banner, "ap": _verify_ap, "auth_server": _verify_auth_server}
 
 
 # ------------------------------------------------------------------------------------------------ the public surface
@@ -516,7 +607,7 @@ def clean(group: str, desired: Any) -> dict[str, Any]:
 def plan(group: str, current: dict[str, Any], desired: dict[str, Any]) -> Plan:
     """The configuration lines that bring ``current`` (from parse_current) to the cleaned ``desired``."""
     result = Plan()
-    _PLAN[group](current[group], desired, result)
+    _PLAN[group](current if group == "auth_server" else current[group], desired, result)
     return result
 
 
@@ -524,10 +615,14 @@ def verify(group: str, after: dict[str, Any], desired: dict[str, Any], before: d
     """Differences between what the AP now says and what was asked for; empty means the change is confirmed."""
     if group == "snmp":
         return _verify_snmp(after["snmp"], desired, before["snmp"] if before else None)
+    if group == "auth_server":
+        return _verify_auth_server(after, desired, before)
     return _VERIFY[group](after[group], desired)
 
 
 def desired_from_state(group: str, state: dict[str, Any]) -> dict[str, Any]:
+    if group == "auth_server":
+        return {"add": [], "remove": []}          # a shared secret is never stored in the clear: nothing can be put back
     """Values that would reproduce ``state`` (a parse_current result taken before a change), as input for an undo.
 
     SNMP communities and v3 users are hashed on the AP and cannot be put back; the trap-host list can (its community is in clear).
@@ -555,6 +650,8 @@ def rollback_desired(group: str, before: dict[str, Any], desired: dict[str, Any]
     *added* is removed again (the manager knows the plain community names and user names it just sent; it cannot restore what it
     removed, because the AP kept only hashes).
     """
+    if group == "auth_server":
+        return {"add": [], "remove": [i["name"] for i in desired["add"] if i["name"] not in before["auth_servers"]]}      # a new profile goes again; a replaced one cannot be restored
     if group != "snmp":
         return desired_from_state(group, before)
     existing = {u["name"] for u in before["snmp"]["users"]}
@@ -567,6 +664,9 @@ def rollback_desired(group: str, before: dict[str, Any], desired: dict[str, Any]
 def secrets_of(group: str, desired: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """Split cleaned values into (public part, secret part). Only SNMP has secrets. The public part keeps shapes (counts, names of
     SNMPv3 users) so a job record can say what was done without holding any password or community."""
+    if group == "auth_server":
+        public = {"add": [{k: v for k, v in item.items() if k != "key"} for item in desired["add"]], "remove": list(desired["remove"])}
+        return public, {"keys": {item["name"]: item["key"] for item in desired["add"]}}
     if group != "snmp":
         return desired, {}
     public = {
@@ -590,6 +690,8 @@ def secrets_of(group: str, desired: dict[str, Any]) -> tuple[dict[str, Any], dic
 
 
 def merge_secrets(group: str, public: dict[str, Any], secret: dict[str, Any]) -> dict[str, Any]:
+    if group == "auth_server":
+        return {"add": [{**item, "key": secret["keys"][item["name"]]} for item in public.get("add", [])], "remove": list(public.get("remove", []))}
     if group != "snmp":
         return public
     merged = {"remove_users": list(public.get("remove_users", [])), "remove_hosts": list(public.get("remove_hosts", [])),
@@ -620,6 +722,8 @@ def catalog() -> list[dict[str, Any]]:
                     {"key": "minute", "label": "Minutes", "kind": "choice", "choices": [0, 15, 30, 45], "default": 0, "hint": "Usually 0."}]},
         {"group": "banner", "title": "Login banner", "scope": "ap", "hint": "One line shown to people who log in to the AP.",
          "fields": [{"key": "motd", "label": "Banner text", "kind": "text", "optional": True, "maxlength": 255, "hint": "Plain ASCII, up to 255 characters, no double quotes. Leave empty to remove it."}]},
+        {"group": "auth_server", "title": "RADIUS servers", "scope": "ap", "custom": "auth_server", "fields": [],
+         "hint": "RADIUS servers the AP can send 802.1X and MAC authentication to. An SSID refers to one by name. The shared secret is write-only; a removed or replaced profile's secret cannot be restored. A server that an SSID still uses is not removed."},
         {"group": "ap", "title": "This AP", "scope": "ap", "hint": "Options of one access point.",
          "fields": [{"key": "name", "label": "AP name", "kind": "text", "single": True, "hint": "Letters, digits and . _ : -, up to 32. Names must differ, so this can only be set for one AP at a time."},
                     {"key": "led_off", "label": "Switch the LEDs off", "kind": "bool", "hint": "Useful in rooms where the lights are a nuisance."},

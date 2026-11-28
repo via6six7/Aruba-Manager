@@ -1,0 +1,56 @@
+server default {
+	listen {
+		type = auth
+		ipaddr = *
+		port = 1812
+	}
+
+	listen {
+		type = acct
+		ipaddr = *
+		port = 1813
+	}
+
+	authorize {
+		filter_username
+		preprocess
+		if (&User-Name =~ /^[0-9a-f]{12}$/ && !&EAP-Message) {
+			# MAC authentication: the AP sends the MAC address (lower case, no separators) as user name and password.
+			macauth
+			pap
+		}
+		else {
+			eap {
+				ok = return
+			}
+			files
+			mschap
+			pap
+		}
+		expiration
+		logintime
+	}
+
+	authenticate {
+		Auth-Type PAP {
+			pap
+		}
+		Auth-Type MS-CHAP {
+			mschap
+		}
+		eap
+	}
+
+	preacct {
+		preprocess
+	}
+
+	accounting {
+		ok
+	}
+
+	post-auth {
+		Post-Auth-Type REJECT {
+		}
+	}
+}

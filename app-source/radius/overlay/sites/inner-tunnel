@@ -1,0 +1,25 @@
+server inner-tunnel {
+	authorize {
+		filter_username
+		mschap
+		files
+		expiration
+		logintime
+		eap {
+			ok = return
+		}
+	}
+
+	authenticate {
+		Auth-Type MS-CHAP {
+			mschap
+		}
+		mschap
+		eap
+	}
+
+	post-auth {
+		Post-Auth-Type REJECT {
+		}
+	}
+}

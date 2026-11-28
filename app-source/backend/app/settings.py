@@ -75,6 +75,12 @@ class Settings(BaseSettings):
     firmware_token_minutes: int = Field(default=45, ge=5, le=240)
     firmware_poll_seconds: float = Field(default=15.0, ge=0.05, le=120.0)
     firmware_upgrade_timeout_minutes: int = Field(default=30, ge=2, le=240)
+    # Hosted RADIUS server (FreeRADIUS in its own container): the files the manager generates, the status the server writes back, and what APs connect to.
+    radius_managed_dir: Path = Path("/data/radius")
+    radius_status_dir: Path = Path("/data/radius-status")
+    radius_public_host: str = ""               # the address the APs use for RADIUS; defaults to FIRMWARE_PUBLIC_HOST (the same VM)
+    radius_auth_port: int = Field(default=1812, ge=1, le=65535)
+    radius_acct_port: int = Field(default=1813, ge=1, le=65535)
     platform_catalog_overlay_file: Path | None = None
     platform_catalog_overlay_sha256: str | None = None
 

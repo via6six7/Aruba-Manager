@@ -340,3 +340,75 @@ def test_the_catalog_describes_every_group_once():
         assert group["title"] and group["hint"] and isinstance(group["fields"], list)
         for field in group["fields"]:
             assert field["key"] and field["label"] and field["kind"] and field["hint"]
+
+
+# ------------------------------------------------------------------ RADIUS servers (wlan auth-server), written to and read back from an AP-325 on 2026-11-22
+STANZA = "wlan auth-server ZZ-radius\n ip 198.51.100.77\n port 1812\n acctport 1813\n key SECRETVALUE\nwlan ssid-profile Corp\n essid Corp\n auth-server ZZ-radius\n opmode wpa2-aes\nwlan ssid-profile Guest\n essid Guest\n opmode opensystem\n"
+
+
+def test_an_auth_server_block_and_the_ssids_that_use_it_are_read():
+    state = cur(STANZA)
+    assert state["auth_servers"] == {"ZZ-radius": {"ip": "198.51.100.77", "port": 1812, "acctport": 1813, "has_key": True, "used_by": ["Corp"]}}
+    assert "SECRETVALUE" not in repr(state) and cur(FACTORY)["auth_servers"] == {}
+
+
+def test_a_new_server_is_written_as_the_ap_stored_it_and_the_secret_is_masked_where_shown():
+    desired, plan = run("auth_server", {"add": [{"name": "manager-radius", "ip": "198.51.100.10", "port": 1812, "acctport": 1813, "key": "Abcdefgh12345678"}]})
+    assert plan.commands == ["wlan auth-server manager-radius", "ip 198.51.100.10", "port 1812", "acctport 1813", "key Abcdefgh12345678", "exit"]
+    assert "Abcdefgh12345678" not in "\n".join(plan.shown) and "key <redacted>" in plan.shown
+
+
+def test_two_servers_in_one_change_each_get_their_own_exit():
+    _, plan = run("auth_server", {"add": [{"name": "a-one", "ip": "198.51.100.10", "key": "Abcdefgh12345678"}, {"name": "b-two", "ip": "198.51.100.11", "key": "Zyxwvuts87654321"}]})
+    assert plan.commands.count("exit") == 2 and plan.commands.index("exit") < plan.commands.index("wlan auth-server b-two")
+
+
+def test_removal_uses_the_real_form_refuses_a_server_an_ssid_uses_and_warns_it_cannot_be_undone():
+    _, plan = run("auth_server", {"remove": ["ZZ-radius"]}, STANZA)
+    assert plan.commands == [] and "NOT removed" in plan.warnings[0] and "Corp" in plan.warnings[0]
+    unused = "wlan auth-server old-one\n ip 198.51.100.9\n port 1812\n key X\n"
+    _, plan = run("auth_server", {"remove": ["old-one", "missing"]}, unused)
+    assert plan.commands == ["no wlan auth-server old-one"] and "cannot be restored" in plan.warnings[0] and plan.unrestorable == ["RADIUS server old-one"]
+
+
+def test_rewriting_an_existing_profile_says_its_secret_is_lost():
+    _, plan = run("auth_server", {"add": [{"name": "ZZ-radius", "ip": "198.51.100.77", "key": "Abcdefgh12345678"}]}, STANZA)
+    assert "already exists" in plan.warnings[0] and plan.unrestorable == ["previous settings of RADIUS server ZZ-radius"]
+
+
+@pytest.mark.parametrize("item", [{"name": "1bad", "ip": "198.51.100.1", "key": "Abcdefgh12345678"}, {"name": "ok", "ip": "x;y", "key": "Abcdefgh12345678"}, {"name": "ok", "ip": "198.51.100.1", "key": "short"},
+                                  {"name": "ok", "ip": "198.51.100.1", "key": "has space 12345"}, {"name": "ok", "ip": "198.51.100.1", "key": "Abcdefgh12345678", "port": 70000}, {"name": "ok", "ip": "198.51.100.1", "key": "Abcdefgh12345678", "extra": 1},
+                                  {"name": "ok", "key": "Abcdefgh12345678"}, {"name": "x" * 40, "ip": "198.51.100.1", "key": "Abcdefgh12345678"}])
+def test_bad_servers_are_refused(item):
+    with pytest.raises(S.SettingsError):
+        S.clean("auth_server", {"add": [item]})
+
+
+def test_what_the_plan_sends_verifies_and_a_missing_or_wrong_server_is_caught():
+    ap = FakeSettingsAP()
+    before = cur(ap.backup())
+    desired = S.clean("auth_server", {"add": [{"name": "manager-radius", "ip": "198.51.100.10", "key": "Abcdefgh12345678"}]})
+    ap.apply_settings(S.plan("auth_server", before, desired).commands)
+    assert S.verify("auth_server", cur(ap.backup()), desired, before) == []
+    wrong = FakeSettingsAP()
+    other = S.clean("auth_server", {"add": [{"name": "manager-radius", "ip": "198.51.100.99", "key": "Abcdefgh12345678"}]})
+    wrong.apply_settings(S.plan("auth_server", cur(wrong.backup()), desired).commands)
+    assert "stored as 198.51.100.10" in S.verify("auth_server", cur(wrong.backup()), other, cur(FACTORY))[0]
+    assert S.verify("auth_server", cur(FACTORY), desired, cur(FACTORY))[0].endswith("is not in the AP's configuration")
+
+
+def test_rollback_removes_what_the_change_added_and_cannot_restore_a_replaced_secret():
+    desired = S.clean("auth_server", {"add": [{"name": "new-one", "ip": "198.51.100.10", "key": "Abcdefgh12345678"}, {"name": "ZZ-radius", "ip": "198.51.100.77", "key": "Abcdefgh12345678"}]})
+    rb = S.rollback_desired("auth_server", cur(STANZA), desired, cur(STANZA))
+    assert rb == {"add": [], "remove": ["new-one"]} and S.desired_from_state("auth_server", cur(STANZA)) == {"add": [], "remove": []}
+
+
+def test_the_secret_leaves_the_public_part_of_a_queued_change():
+    desired = S.clean("auth_server", {"add": [{"name": "manager-radius", "ip": "198.51.100.10", "key": "Abcdefgh12345678"}], "remove": ["old"]})
+    public, secret = S.secrets_of("auth_server", desired)
+    assert "Abcdefgh12345678" not in repr(public) and secret == {"keys": {"manager-radius": "Abcdefgh12345678"}}
+    assert S.merge_secrets("auth_server", public, secret) == desired
+
+
+def test_the_key_line_is_masked_in_error_messages():
+    assert safe_command("key Abcdefgh12345678") == "key <redacted>" and safe_command("ip 198.51.100.10") == "ip 198.51.100.10"

@@ -45,6 +45,7 @@ test('the overview cards describe what the backup holds, and say "not set" rathe
     ntp: { server: '192.0.2.11' }, syslog: { server: null, levels: { user: 'warn', network: 'warn' } }, proxy: { host: 'p.example.net', port: 8080, exceptions: ['a', 'b'] },
     snmp: { communities: 2, hosts: [{ address: '192.0.2.60', version: '2c' }], users: [] }, time: { timezone: 'Pacific', hour: -8, minute: 0 },
     banner: { motd: null }, ap: { name: 'Lobby', led_off: true, telnet: true },
+    auth_servers: { corp: { ip: '10.0.0.5', port: 1812, acctport: 1813, has_key: true, used_by: ['Staff'] }, spare: { ip: '10.0.0.6', port: 1645, acctport: null, has_key: true, used_by: [] } },
   };
   const cards = Object.fromEntries(E.summaries(settings).map((c) => [c.group, c.lines.join(' | ')]));
   assert.strictEqual(cards.ntp, 'Server 192.0.2.11');
@@ -54,10 +55,23 @@ test('the overview cards describe what the backup holds, and say "not set" rathe
   assert.strictEqual(cards.time, 'Pacific UTC-8:00');
   assert.strictEqual(cards.banner, 'No banner set');
   assert.strictEqual(cards.ap, 'Name Lobby | LEDs off, Telnet ON');
+  assert.strictEqual(cards.auth_server, '2 server profile(s) | corp: 10.0.0.5:1812 (in use) | spare: 10.0.0.6:1645');
   const empty = E.summaries(null);
-  assert.strictEqual(empty.length, 7);
+  assert.strictEqual(empty.length, 8);
+  assert.strictEqual(empty.find((c) => c.group === 'auth_server').lines[0], 'No RADIUS server profile');
   assert.ok(empty.every((c) => c.lines.length >= 1));
   assert.strictEqual(E.utcOffset({ timezone: 'India', hour: 5, minute: 30 }), 'UTC+5:30');
+});
+
+test('the RADIUS form sends only what was typed: empty rows dropped, empty ports left to the server default, the secret untouched', () => {
+  assert.deepStrictEqual(E.authServerValues({ adds: [{ name: '', ip: '', port: '', acctport: '', key: '' }], removes: [] }), {});
+  assert.deepStrictEqual(E.authServerValues({ adds: [{ name: ' radius1 ', ip: ' 10.1.1.1 ', port: '', acctport: '', key: ' spaced secret ' }], removes: [] }),
+    { add: [{ name: 'radius1', ip: '10.1.1.1', key: ' spaced secret ' }] });                  // the secret is sent exactly as typed (the server decides what is allowed)
+  assert.deepStrictEqual(E.authServerValues({ adds: [{ name: 'r', ip: 'h', port: '1645', acctport: '1646', key: 'abcdefgh' }], removes: ['old', ' ', ''] }),
+    { add: [{ name: 'r', ip: 'h', key: 'abcdefgh', port: 1645, acctport: 1646 }], remove: ['old'] });
+  assert.deepStrictEqual(E.authServerValues({ removes: ['a', 'b'] }), { remove: ['a', 'b'] });
+  assert.deepStrictEqual(E.authServerValues({}), {});
+  assert.strictEqual(E.authServerLines({ a: {}, b: {}, c: {}, d: {}, e: {} }).slice(-1)[0], 'and 2 more');
 });
 
 test('every outcome the server can report has words, and a failure is never shown as success', () => {

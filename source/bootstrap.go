@@ -469,6 +469,8 @@ instance_id_from_cfg="$(jq -r '.instance_id' "$cfg")"
 bootstrap_password="$(jq -r '.bootstrap_password' "$cfg")"
 ap_cidrs="$(jq -r '.ap_allowed_cidrs | join(",")' "$cfg")"
 fw_port=8089
+radius_auth_port=1812
+radius_acct_port=1813
 [[ "$fw_port" != "$https_port" ]] || { echo "The GUI port must differ from the firmware port ($fw_port)" >&2; exit 1; }
 prebuilt_images_sha256="$(jq -r '.prebuilt_images_sha256 // empty' "$cfg")"
 prebuilt_images_size="$(jq -r '.prebuilt_images_size // 0' "$cfg")"
@@ -497,6 +499,9 @@ ufw allow from "$admin_cidr" to any port "$status_port" proto tcp comment 'Aruba
 IFS=',' read -r -a ap_cidr_list <<<"$ap_cidrs"
 for ap_cidr in "${ap_cidr_list[@]}"; do
   ufw allow from "$ap_cidr" to any port "$fw_port" proto tcp comment 'Aruba Manager firmware download'
+  # The optional hosted RADIUS server: the APs ask it questions (UDP), from the AP networks only.
+  ufw allow from "$ap_cidr" to any port "$radius_auth_port" proto udp comment 'Aruba Manager RADIUS authentication'
+  ufw allow from "$ap_cidr" to any port "$radius_acct_port" proto udp comment 'Aruba Manager RADIUS accounting'
 done
 ufw --force enable
 
@@ -582,6 +587,8 @@ values={
  'FW_BIND_ADDRESS':sys.argv[2],
  'FW_PORT':sys.argv[7],
  'FIRMWARE_PUBLIC_HOST':sys.argv[2],
+ 'RADIUS_BIND_ADDRESS':sys.argv[2],
+ 'RADIUS_PUBLIC_HOST':sys.argv[2],
  'ALLOW_WILDCARD_BIND':'false',
  'ALLOW_BROAD_AP_CIDRS':'false',
  'ALLOW_PUBLIC_AP_CIDRS':'false',
@@ -629,12 +636,40 @@ else
   run_with_heartbeat "Built container image verification" 3m \
     ./scripts/verify-runtime-images.sh
 fi
+status radius "Building the optional hosted RADIUS server image (best effort: the manager works without it)"
+radius_proxy_args=()
+if [[ -n "${proxy_url:-}" ]]; then
+  for proxy_variable in HTTP_PROXY HTTPS_PROXY http_proxy https_proxy; do
+    radius_proxy_args+=(--build-arg "${proxy_variable}=${proxy_url}")
+  done
+  radius_proxy_args+=(--build-arg "NO_PROXY=${no_proxy_csv:-}" --build-arg "no_proxy=${no_proxy_csv:-}")
+fi
+if DOCKER_BUILDKIT=1 run_with_heartbeat "Hosted RADIUS server image build (optional)" 10m docker compose --profile radius --progress plain build "${radius_proxy_args[@]}" radius; then
+  echo "The hosted RADIUS server image was built."
+else
+  echo "The hosted RADIUS server image could NOT be built (Docker Hub unreachable from this VM?). Everything else works; the RADIUS page will say the server is not running." >&2
+fi
+
+cat >/usr/local/sbin/aruba-manager-up <<'UP'
+#!/usr/bin/env bash
+# Start the stack. The hosted RADIUS server is optional: it is started only when its image exists, and a failure to start it never affects the rest.
+set -Eeuo pipefail
+cd /opt/aruba-manager
+docker compose up -d --remove-orphans --no-build
+if docker image inspect aruba-manager-radius:0.1.4.5 >/dev/null 2>&1; then
+  docker compose --profile radius up -d --no-build radius || echo "the optional RADIUS server did not start" >&2
+fi
+UP
+chmod 0750 /usr/local/sbin/aruba-manager-up
+
 cat >/usr/local/sbin/aruba-manager-firewall <<FIREWALL
 #!/usr/bin/env bash
 set -Eeuo pipefail
 admin_cidr='$admin_cidr'
 https_port='$https_port'
 fw_port='$fw_port'
+radius_auth_port='$radius_auth_port'
+radius_acct_port='$radius_acct_port'
 ap_cidrs='$ap_cidrs'
 for attempt in \$(seq 1 30); do
   if iptables -w 5 -nL DOCKER-USER >/dev/null 2>&1; then
@@ -653,6 +688,12 @@ for ap_cidr in "\${ap_cidr_list[@]}"; do
   iptables -w 5 -A ARUBA-MANAGER -p tcp -m conntrack --ctorigdstport "\$fw_port" -s "\$ap_cidr" -j ACCEPT
 done
 iptables -w 5 -A ARUBA-MANAGER -p tcp -m conntrack --ctorigdstport "\$fw_port" -j DROP
+for ap_cidr in "\${ap_cidr_list[@]}"; do
+  iptables -w 5 -A ARUBA-MANAGER -p udp -m conntrack --ctorigdstport "\$radius_auth_port" -s "\$ap_cidr" -j ACCEPT
+  iptables -w 5 -A ARUBA-MANAGER -p udp -m conntrack --ctorigdstport "\$radius_acct_port" -s "\$ap_cidr" -j ACCEPT
+done
+iptables -w 5 -A ARUBA-MANAGER -p udp -m conntrack --ctorigdstport "\$radius_auth_port" -j DROP
+iptables -w 5 -A ARUBA-MANAGER -p udp -m conntrack --ctorigdstport "\$radius_acct_port" -j DROP
 iptables -w 5 -C DOCKER-USER -j ARUBA-MANAGER 2>/dev/null || \
   iptables -w 5 -I DOCKER-USER 1 -j ARUBA-MANAGER
 FIREWALL
@@ -687,8 +728,8 @@ Wants=network-online.target
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=/opt/aruba-manager
-ExecStart=/usr/bin/docker compose up -d --remove-orphans --no-build
-ExecStop=/usr/bin/docker compose stop
+ExecStart=/usr/local/sbin/aruba-manager-up
+ExecStop=/usr/bin/docker compose --profile radius stop
 TimeoutStartSec=15min
 TimeoutStopSec=5min
 
@@ -705,6 +746,7 @@ iptables -w 5 -C DOCKER-USER -j ARUBA-MANAGER
 iptables -w 5 -C ARUBA-MANAGER -p tcp -m conntrack --ctorigdstport "$https_port" -s "$admin_cidr" -j ACCEPT
 iptables -w 5 -C ARUBA-MANAGER -p tcp -m conntrack --ctorigdstport "$https_port" -j DROP
 iptables -w 5 -C ARUBA-MANAGER -p tcp -m conntrack --ctorigdstport "$fw_port" -j DROP
+iptables -w 5 -C ARUBA-MANAGER -p udp -m conntrack --ctorigdstport "$radius_auth_port" -j DROP
 
 status services "Starting PostgreSQL and waiting for database readiness"
 run_with_heartbeat "PostgreSQL container creation and startup" 12m \
@@ -733,7 +775,7 @@ if [[ "$db_ready" != "true" ]]; then
 fi
 status services "Database is healthy; starting migrations, API, and worker"
 run_with_heartbeat "Application migration and service startup" 15m \
-  docker compose up -d --no-build --remove-orphans
+  /usr/local/sbin/aruba-manager-up
 
 status health "Waiting for Aruba Manager health checks"
 ready=false

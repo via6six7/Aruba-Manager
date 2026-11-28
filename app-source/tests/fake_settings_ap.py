@@ -41,8 +41,18 @@ class FakeSettingsAP:
         if self.fail_applies_from is not None and len(self.sent) >= self.fail_applies_from:
             raise NetworkUnavailable("SSH connection failed: simulated")
         work = list(self.lines)
+        sub = None                                   # the name of the `wlan auth-server` profile being edited, if any
         for command in commands:
-            work = self._one(work, command)
+            if sub is not None:
+                if command == "exit":
+                    sub = None
+                else:
+                    work = self._auth_line(work, sub, command)
+            elif command.startswith("wlan auth-server "):
+                sub = command.split()[2]
+                work = self._drop_block(work, sub) + [f"wlan auth-server {sub}"]
+            else:
+                work = self._one(work, command)
         self.lines = work
         if self.drop_connection_after_commit:
             self.drop_connection_after_commit = False
@@ -55,6 +65,32 @@ class FakeSettingsAP:
     @staticmethod
     def _drop(lines: list[str], *prefixes: str) -> list[str]:
         return [x for x in lines if not any(x.startswith(p) for p in prefixes)]
+
+    @staticmethod
+    def _drop_block(lines: list[str], name: str) -> list[str]:
+        out, skipping = [], False
+        for line in lines:
+            if line.startswith("wlan auth-server ") and line.split()[2] == name:
+                skipping = True
+                continue
+            if skipping and line.startswith(" "):
+                continue
+            skipping = False
+            out.append(line)
+        return out
+
+    def _auth_line(self, lines: list[str], name: str, command: str) -> list[str]:
+        tokens = command.split()
+        if tokens[0] in self.ignore:
+            return lines                              # accepted silently, not stored
+        if tokens[0] in ("ip", "port", "acctport") and len(tokens) == 2:
+            return lines + [f" {tokens[0]} {tokens[1]}"]
+        if tokens[0] == "key" and len(tokens) == 2:
+            return lines + [f" key {_hash(tokens[1], 64)}"]
+        if tokens[0] in ("timeout", "retry-count") and len(tokens) == 2:
+            return lines                              # accepted, and not printed (defaults), as seen on the real AP
+        self._reject(command, "% Parse error")
+        return lines
 
     def _one(self, lines: list[str], command: str) -> list[str]:
         tokens = command.split()
@@ -113,6 +149,8 @@ class FakeSettingsAP:
                 return [x for x in lines if x != f"snmp-server host {rest[2]} version {rest[4]} {rest[5]}"]
             if rest[:2] == ["snmp-server", "user"]:
                 return [x for x in lines if not x.startswith(f"snmp-server user {rest[2]} ")]
+            if rest[:2] == ["wlan", "auth-server"] and len(rest) == 3:
+                return self._drop_block(lines, rest[2])
             if rest[:2] == ["banner", "motd"]:
                 return self._drop(lines, "banner motd ")
             if rest in (["led-off"], ["telnet-server"]):

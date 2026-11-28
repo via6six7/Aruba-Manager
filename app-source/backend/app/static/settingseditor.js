@@ -61,10 +61,33 @@ const SettingsEditor = (() => {
     return values;
   }
 
+  /* The RADIUS form's raw inputs -> request values. Empty rows are dropped; a port left empty is left out (the server uses 1812 and 1813). */
+  function authServerValues(raw) {
+    const values = {};
+    const adds = (raw.adds || []).filter((r) => ['name', 'ip', 'key'].some((k) => String(r[k] || '').trim()))
+      .map((r) => {
+        const item = { name: String(r.name || '').trim(), ip: String(r.ip || '').trim(), key: String(r.key || '') };
+        if (String(r.port || '').trim() !== '') item.port = toNumber(r.port);
+        if (String(r.acctport || '').trim() !== '') item.acctport = toNumber(r.acctport);
+        return item;
+      });
+    if (adds.length) values.add = adds;
+    const removes = (raw.removes || []).map((n) => String(n).trim()).filter(Boolean);
+    if (removes.length) values.remove = removes;
+    return values;
+  }
+
   function utcOffset(time) {
     if (!time || time.timezone == null) return '';
     const sign = time.hour < 0 ? '-' : '+';
     return `UTC${sign}${Math.abs(time.hour)}:${String(time.minute || 0).padStart(2, '0')}`;
+  }
+
+  /* "2 server profile(s)" and each one as name, address and port; the shared secret is never shown (the AP keeps it hidden). */
+  function authServerLines(servers) {
+    const names = Object.keys(servers || {});
+    if (!names.length) return ['No RADIUS server profile'];
+    return [`${names.length} server profile(s)`, ...names.slice(0, 3).map((n) => `${n}: ${servers[n].ip || '?'}:${servers[n].port || '?'}${servers[n].used_by && servers[n].used_by.length ? ' (in use)' : ''}`), ...(names.length > 3 ? [`and ${names.length - 3} more`] : [])];
   }
 
   /* What each group currently holds, as short lines for the overview cards. `settings` is the server's parse of the newest backup. */
@@ -79,6 +102,7 @@ const SettingsEditor = (() => {
       { group: 'syslog', title: 'Syslog', lines: [sl.server ? `Server ${sl.server}` : 'No server set', levels.length ? (same ? `Every category at ${levels[0]}` : 'Levels differ by category') : 'Levels not read'] },
       { group: 'proxy', title: 'HTTP proxy', lines: [px.host ? `${px.host}${px.port ? `:${px.port}` : ''}` : 'No proxy set', `${(px.exceptions || []).length} bypass host(s)`] },
       { group: 'snmp', title: 'SNMP', lines: [`${sn.communities || 0} community string(s)`, `${(sn.hosts || []).length} trap host(s), ${(sn.users || []).length} v3 user(s)`] },
+      { group: 'auth_server', title: 'RADIUS servers', lines: authServerLines(s.auth_servers) },
       { group: 'time', title: 'Time zone', lines: [tz.timezone ? `${tz.timezone} ${utcOffset(tz)}` : 'Not read'] },
       { group: 'banner', title: 'Login banner', lines: [ap && s.banner && s.banner.motd ? s.banner.motd : 'No banner set'] },
       { group: 'ap', title: 'This AP', lines: [ap.name ? `Name ${ap.name}` : 'Name not read', `LEDs ${ap.led_off ? 'off' : 'on'}, Telnet ${ap.telnet ? 'ON' : 'off'}`] },
@@ -225,6 +249,46 @@ const SettingsEditor = (() => {
     };
   }
 
+  function authServerForm(settings) {
+    const wrap = el('div', 'se-auth');
+    const servers = (settings && settings.auth_servers) || {};
+    const names = Object.keys(servers);
+    wrap.append(el('p', 'muted', names.length ? `Now: ${names.length} RADIUS server profile(s). The AP keeps each shared secret hidden, so none can be shown.` : 'Now: no RADIUS server profile.'));
+    const removeBox = el('fieldset', 'se-rows');
+    removeBox.append(el('legend', null, 'Existing profiles'));
+    const removeInputs = [];
+    names.forEach((name) => {
+      const entry = servers[name];
+      const used = entry.used_by && entry.used_by.length;
+      const row = el('label', 'check'); const box = el('input'); box.type = 'checkbox'; box.value = name; box.disabled = !!used;
+      row.append(box, el('span', null, `Remove ${name} (${entry.ip || '?'}:${entry.port || '?'}${used ? `; used by ${entry.used_by.join(', ')}, change those first` : ''})`));
+      removeBox.append(row); removeInputs.push(box);
+    });
+    if (!names.length) removeBox.append(el('small', 'hint', 'None.'));
+    const addBox = el('fieldset', 'se-rows');
+    addBox.append(el('legend', null, 'Add or replace a profile'));
+    const rows = el('div');
+    const addRow = () => {
+      const row = el('div', 'se-auth-row');
+      const make = (placeholder, type, extra) => { const i = el('input'); i.type = type || 'text'; i.placeholder = placeholder; i.autocomplete = type === 'password' ? 'new-password' : 'off'; i.spellcheck = false; if (extra) Object.assign(i, extra); return i; };
+      const fields = [make('profile name'), make('address'), make('port', 'number', { min: 1, max: 65535, title: 'Authentication port (empty means 1812)' }), make('acct port', 'number', { min: 1, max: 65535, title: 'Accounting port (empty means 1813)' }), make('shared secret', 'password', { title: '8 to 64 characters' })];
+      ['Profile name', 'Server address', 'Authentication port', 'Accounting port', 'Shared secret'].forEach((label, i) => fields[i].setAttribute('aria-label', label));
+      row.append(...fields);
+      rows.append(row);
+    };
+    addRow();
+    const more = el('button', 'secondary small', 'Add another profile'); more.type = 'button'; more.addEventListener('click', addRow);
+    addBox.append(rows, more, el('small', 'hint', 'Profile name, address, authentication port, accounting port, shared secret (8 to 64 characters). An empty port means 1812 or 1813. A profile with the name of an existing one replaces it, and its old secret cannot be restored. To use this manager\'s own RADIUS server, use the RADIUS page: it makes a secret for the AP and writes it here.'));
+    wrap.append(removeBox, addBox);
+    return {
+      node: wrap,
+      read: () => authServerValues({
+        adds: [...rows.querySelectorAll('.se-auth-row')].map((r) => ({ name: r.children[0].value, ip: r.children[1].value, port: r.children[2].value, acctport: r.children[3].value, key: r.children[4].value })),
+        removes: removeInputs.filter((b) => b.checked).map((b) => b.value),
+      }),
+    };
+  }
+
   function initialFor(group, key, settings) {
     const part = (settings || {})[group] || {};
     if (group === 'banner' && key === 'motd') return part.motd;
@@ -241,6 +305,12 @@ const SettingsEditor = (() => {
       ed.readers = { snmp: form };
       return;
     }
+    if (spec.custom === 'auth_server') {
+      const form = authServerForm(ed.current.settings);
+      host.append(form.node);
+      ed.readers = { custom: form };
+      return;
+    }
     spec.fields.forEach((field) => {
       const f = fieldNode(field, initialFor(spec.group, field.key, ed.current.settings));
       ed.readers[field.key] = f;
@@ -250,6 +320,7 @@ const SettingsEditor = (() => {
 
   function readValues(spec) {
     if (spec.custom === 'snmp') return ed.readers.snmp.read();
+    if (spec.custom === 'auth_server') return ed.readers.custom.read();
     const values = {};
     spec.fields.forEach((field) => { const v = ed.readers[field.key].read(); if (v !== undefined) values[field.key] = v; });
     return values;
@@ -407,6 +478,6 @@ const SettingsEditor = (() => {
     $('#settings-form').addEventListener('change', resetPreview);
   }
 
-  return { statusInfo, listFromText, changedLevels, snmpValues, summaries, describeTarget, overall, utcOffset, open, wire };
+  return { statusInfo, listFromText, changedLevels, snmpValues, authServerValues, authServerLines, summaries, describeTarget, overall, utcOffset, open, wire };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = SettingsEditor;

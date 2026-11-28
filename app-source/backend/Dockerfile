@@ -27,7 +27,7 @@ RUN --mount=type=secret,id=build_ca,required=false \
 
 # Directories that become named volumes (firmware images, one-time download tokens). They are created here, owned by the application user, because the
 # runtime image has no shell and a new named volume copies the ownership of the directory it is mounted over.
-RUN mkdir -p /out/data/firmware/images /out/data/fw-tokens && chown -R 65532:65532 /out/data
+RUN mkdir -p /out/data/firmware/images /out/data/fw-tokens /out/data/radius /out/data/radius-status && chown -R 65532:65532 /out/data
 
 FROM ${PYTHON_RUNTIME_IMAGE} AS runtime
 ARG APP_VERSION

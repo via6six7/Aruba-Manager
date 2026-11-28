@@ -559,7 +559,9 @@ func TestGuestBootstrapRetriesTransientOnlineOperations(t *testing.T) {
 		`retry 3 15 run_with_heartbeat "Container digest resolution" 8m ./scripts/lock-images.sh`,
 		`retry 2 30 run_with_heartbeat "Container build" 60m docker compose --progress plain build`,
 		`run_with_heartbeat "Application migration and service startup" 15m \
-  docker compose up -d --no-build --remove-orphans`,
+  /usr/local/sbin/aruba-manager-up`,
+		// the start-up script is what runs compose (and the optional RADIUS container, only if its image exists)
+		"docker compose up -d --remove-orphans --no-build\nif docker image inspect aruba-manager-radius:0.1.4.5",
 	} {
 		if !strings.Contains(script, expected) {
 			t.Fatalf("guest bootstrap is missing retry protection for %q", expected)
@@ -1612,6 +1614,15 @@ func TestBootstrapAvoidsPersistentFirewallPackageConflict(t *testing.T) {
 		"'FW_BIND_ADDRESS':sys.argv[2]",
 		"'FIRMWARE_PUBLIC_HOST':sys.argv[2]",
 		"The GUI port must differ from the firmware port",
+		// The optional hosted RADIUS server: UDP from the AP networks only, in both firewalls; built best effort; started only when its image exists.
+		"ufw allow from \"$ap_cidr\" to any port \"$radius_auth_port\" proto udp comment 'Aruba Manager RADIUS authentication'",
+		"ufw allow from \"$ap_cidr\" to any port \"$radius_acct_port\" proto udp comment 'Aruba Manager RADIUS accounting'",
+		"-A ARUBA-MANAGER -p udp -m conntrack --ctorigdstport \"\\$radius_auth_port\" -s \"\\$ap_cidr\" -j ACCEPT",
+		"--ctorigdstport \"$radius_auth_port\" -j DROP",
+		"'RADIUS_BIND_ADDRESS':sys.argv[2]",
+		"docker compose --profile radius --progress plain build",
+		"docker image inspect aruba-manager-radius:0.1.4.5",
+		"ExecStart=/usr/local/sbin/aruba-manager-up",
 	} {
 		if !strings.Contains(script, required) {
 			t.Fatalf("guest bootstrap missing firewall/package regression marker %q", required)

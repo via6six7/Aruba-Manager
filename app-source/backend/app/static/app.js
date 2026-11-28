@@ -236,6 +236,7 @@ function pageMetadata(page) {
     sites: ['Sites, floor plans and coverage', 'Sites & Maps'],
     security: ['Authentication and access control', 'Security'],
     help: ['Guides, CLI reference and troubleshooting', 'Help & CLI guide'],
+    radius: ['Hosted authentication server', 'RADIUS'],
     netsvc: ['Management and logging', 'Network Services'],
     clusters: ['Conductors and members', 'Clusters'],
     firmware: ['Images and upgrades', 'Firmware'],
@@ -291,6 +292,7 @@ async function loadPage(page, quiet = false) {
     if (page === 'security' || page === 'netsvc' || page === 'guests') await loadNcPage(page);
     if (page === 'clusters') await Clusters.load();
     if (page === 'firmware') await Firmware.load();
+    if (page === 'radius') await Radius.load();
     if (page === 'help') await loadHelp();
     if (page === 'platforms') await loadPlatforms();
     if (page === 'wireless') await loadWirelessProfiles();
@@ -2251,6 +2253,8 @@ async function copyRevealed() {
 function closeDialog(name) {
   const dialog = $(`#${name}-dialog`);
   if (name === 'reveal') clearReveal();
+  if (name === 'rsecret') Radius.clearSecret();
+  if (name === 'rdform') Radius.clearForm();
   if (dialog?.open) dialog.close();
 }
 
@@ -2315,6 +2319,7 @@ function wireEvents() {
   SettingsEditor.wire();
   Clusters.wire();
   Firmware.wire();
+  Radius.wire();
   wireHelp();
   $('#backup-policy-form').addEventListener('submit', handleBackupPolicySubmit);
   $('#configure-export-button').addEventListener('click', openExportDialog);

@@ -1,10 +1,17 @@
-ARUBA MANAGER v0.1.5.2-alpha.9 VALIDATION RESULTS
-Generated: 2026-11-22
+ARUBA MANAGER v0.1.5.2-alpha.10 VALIDATION RESULTS
+Generated: 2026-11-23
 Embedded application: v0.1.4.5 (release number unchanged; application source changed substantially)
 Built on: v0.1.5.1-alpha.2 (web GUI freeze fix), which this package keeps.
 Supersedes v0.1.5.2-alpha.1 to -alpha.6, which should not be installed (see the real access point and Proxmox sections below).
 
 PASSED
+- alpha.10 (hosted RADIUS server, and RADIUS profiles in the AP settings editor): TESTED: the NT hash (pure-Python MD4) against published vectors; every generated file (clients, users, MAC list), including refusal of
+  a user name or a secret that would inject a configuration line; the certificates (a CA of RSA 3072 and a server certificate of RSA 2048, chain, name, validity); the API with its audit trail, the
+  administrator-password reveal and its lockout; the `auth_server` settings group (preview with the secret masked, one guarded transaction, read-back, rollback, undo of a new profile) against imitation APs;
+  the container's reload wrapper (the real shell script against a fake `radiusd`, with a mutation check that the failed-check test really fails when the check is bypassed); the page logic under node and the page in headless Edge (6 scenarios: server on / off / not reporting / rejected, user add and edit, MAC add, showing and hiding a secret, writing to an AP, the settings
+  form). Real-stack run on PostgreSQL with the real api and worker containers and real SSH to a stateful imitation AP: the API, the files on the shared volume (modes, hashes matching the stored passwords,
+  empty while off, rebuilt when turned on again), the audit log, and no password, NT hash or shared secret in any job or audit record. The page run showed that the headless browser does not fire a dialog's close event promptly, so
+  the page now empties a revealed secret and a typed password explicitly when Close is pressed (Esc still relies on the browser's close event, which a test cannot exercise here).
 - alpha.9 (heat map v2): the new maths (heights, SNR, co-channel SINR, the channel plan checked against an exhaustive search on a small case, weakest spots, calibration, plus
   every earlier hand-computed value unchanged) runs under node: 20 + 19 checks; the report builder (escaping, PNG-only picture, bill of materials): 6 checks. The editor flow (layers, channel
   suggestion and apply, measurements, calibration and applying its exponent, weakest spots, copy and paste, snap to grid, PNG and HTML downloads, saving channels / heights / measurements)
@@ -71,21 +78,23 @@ PASSED
 - go vet ./... for linux/amd64, windows/amd64 and windows/arm64 (Go 1.27.3)
 - go test ./... on linux/amd64: 72 Go test functions, all passing (they verify the application source against its manifest)
 - Windows AMD64 and ARM64 executables rebuilt with Go 1.27.3 (-trimpath -buildvcs=false -s -w -H=windowsgui,
-  main.version=0.1.5.2-alpha.9, main.commit=packaged-prebuilt): PE machine 0x8664 / 0xAA64, GUI subsystem; a second build from the
+  main.version=0.1.5.2-alpha.10, main.commit=packaged-prebuilt): PE machine 0x8664 / 0xAA64, GUI subsystem; a second build from the
   same source is bit-identical; each executable contains the new version string and no trace of the old one
-- application tests (scripts/verify.sh steps, run through an equivalent environment): 813 pytest passed, including
+- application tests (scripts/verify.sh steps, run through an equivalent environment): 912 pytest passed, including
     backups/scheduler/off-host copies, diff, identity parsing against the real AP-325 captures, diagnostics collector against an
     in-process SSH server imitating an Aruba CLI, sites/floor plans API, the heat-map maths (run under node against hand-computed
     values), the security/network-config analysis, live-reading parsers, the help content and search (under node), and static-asset
     and Content-Security-Policy guards; Python compileall; node --check of every browser script; bash -n of every script
 - mutation checks: deliberately broken copies of the scheduler/diff, collector, masking, API permission, RF maths, analysis, parser and
   search code were each caught by at least one test (several gaps found this way were fixed before packaging)
-- headless-browser run of the REAL web GUI scripts with stubbed API data: 58 scenarios (dashboard, backups, diagnostics, sites and
-  floor editor with drawing/scale/save, security, network services and the settings editor, clusters, firmware, heat map v2, guests and clients, help), zero JavaScript errors, no secret value
+- headless-browser run of the REAL web GUI scripts with stubbed API data: 64 scenarios (dashboard, backups, diagnostics, sites and
+  floor editor with drawing/scale/save, security, network services and the settings editor, clusters, firmware, heat map v2, RADIUS, guests and clients, help), zero JavaScript errors, no secret value
   present in any rendered page, viewer role read-only
 - real-stack Docker tests on PostgreSQL with a worker container (derived image = the existing application image with this
   package's application/ and alembic/ copied over it), each upgrading a database that held legacy backups made by the previous code:
-    * migration chain 0003 -> 0004 -> 0005 -> 0006 -> 0007 -> 0008 -> 0009 -> 0010 -> 0011 applied
+    * migration chain 0003 -> 0004 -> 0005 -> 0006 -> 0007 -> 0008 -> 0009 -> 0010 -> 0011 -> 0012 applied
+    * RADIUS, manager side: 38/38 checks (certificates, the files on the shared volume and their modes, users / MAC addresses / clients, the audited reveal and its lockout, writing manager-radius into an
+      imitation AP over real SSH with read-back, no secret in any job or audit record). Final regression of the whole tree: the four real-stack runs (general, settings, firmware, RADIUS) 160/160, no tracebacks in any container log
     * diagnostics: 16/16 checks (real SSH from the worker to an imitation CLI, 2 MiB of prompt-lookalike output intact, masking,
       raw/masked downloads audited, retention)
     * sites and maps: 19/19 (3 MiB plan through the real HTTPS server, byte-identical round trip, size limits, revision guard,
@@ -97,13 +106,13 @@ PASSED
       a different host key refused, a new backup labelled and copied off-host
     No traceback in the API or worker logs in the migration, sites, help, diagnostics and live-reading runs. The SFTP run logs exactly
     two, for the two jobs it fails on purpose (wrong password, wrong host key); the worker logs any failed job with its traceback.
-- application source manifest (219 listed files), archive (220 with the manifest) and fingerprints regenerated and verified by the packaging tools
+- application source manifest (236 listed files), archive (237 with the manifest) and fingerprints regenerated and verified by the packaging tools
 - the finished archives were extracted fresh into empty directories and checked: the .tar.gz, the .zip and the source tree are
-  byte-identical (275 files, script permissions kept); the packaging tools report every list, the application archive and both
-  fingerprints as matching; the embedded application archive's 219 manifest entries verify and the full application test suite
-  (813 tests) passes when run from that extraction, which is exactly what the VM builds from
+  byte-identical (292 files, script permissions kept); the packaging tools report every list, the application archive and both
+  fingerprints as matching; the embedded application archive's 236 manifest entries verify and the full application test suite
+  (912 tests) passes when run from that extraction, which is exactly what the VM builds from
 - on a Windows workstation, from the extracted ZIP under a 185-character root (the longest packaged file path was then 258 characters):
-  Verify-Package.ps1 verified 274 files with no unmanifested files. Windows PowerShell 5.1 cannot open a path of 260 characters or
+  Verify-Package.ps1 verified 291 files with no unmanifested files. Windows PowerShell 5.1 cannot open a path of 260 characters or
   more: a first attempt with a longer root failed with "Missing" for files that were present, so extract to a short folder such as
   C:\ArubaManager;
   the launcher's own Get-SourceFingerprint function reproduces the stamped fingerprint for both architectures (so the prebuilt
@@ -111,8 +120,10 @@ PASSED
   Unix-only by design), 0 failed
 
 NOT PERFORMED
-- a live Proxmox install of THIS package (alpha.9); alpha.2 was installed (see above) and the installer logic is unchanged, but this
+- a live Proxmox install of THIS package (alpha.10); alpha.2 was installed (see above) and the installer logic is unchanged, but this
   application has not yet run on a VM against real APs
+- THE FREERADIUS CONTAINER: its image could not be pulled or built where this package was made, so it was never started. The overlay configuration (EAP, PEAP inner tunnel, files module, the reload
+  wrapper), a PEAP / MSCHAPv2 exchange with a real device, MAC authentication, VLAN assignment and accounting have NOT been run; neither has the best-effort image build on the VM or the UDP firewall rule on a real VM
 - the heat map against a real site survey (calibration was only exercised with synthetic readings)
 - a firmware upgrade on any real AP (never run), the firmware port on a real VM (the installer change is covered by script tests only), and the AP's behaviour while it downloads and reboots
 - settings editing, WPA3 and the new SSID options on anything but the one AP-325 above (no Instant 8 AP, no AP-315, no other AOS 10 release), a cluster MEMBER's output,

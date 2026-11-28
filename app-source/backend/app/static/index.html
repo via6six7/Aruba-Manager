@@ -16,6 +16,7 @@
   <script src="/netservices.js" defer></script>
   <script src="/clusters.js" defer></script>
   <script src="/firmware.js" defer></script>
+  <script src="/radius.js" defer></script>
   <script src="/helpsearch.js" defer></script>
   <script src="/help.js" defer></script>
   <script src="/app.js" defer></script>
@@ -50,6 +51,7 @@
         <button data-page="aps">Access Points</button>
         <button data-page="sites">Sites &amp; Maps</button>
         <button data-page="security">Security</button>
+        <button data-page="radius">RADIUS</button>
         <button data-page="netsvc">Network Services</button>
         <button data-page="clusters">Clusters</button>
         <button data-page="firmware">Firmware</button>
@@ -230,6 +232,15 @@
           <div id="cl-body"></div>
         </section>
 
+        <section id="page-radius" class="page">
+          <div class="section-toolbar nc-toolbar">
+            <p class="muted">A RADIUS server that runs on this VM, for WPA2/WPA3-Enterprise (PEAP) and MAC authentication.</p>
+            <button type="button" class="help-link" data-help="g-radius">How the RADIUS server works</button>
+          </div>
+          <p class="callout nc-notice"><strong>Optional, and not yet proven on real hardware</strong><span>The server is FreeRADIUS in its own container. Its configuration is generated and checked by this manager, but the container has not yet been started with a real access point and a real device during this application's testing. Try it with one lab SSID first.</span></p>
+          <div id="rd-body"></div>
+        </section>
+
         <section id="page-firmware" class="page">
           <div class="section-toolbar nc-toolbar">
             <p id="fw-server" class="muted"></p>
@@ -393,6 +404,30 @@
       <label>Note<input id="meas-note" maxlength="80" placeholder="optional: by the window, corridor end"><small class="hint">Shown in the list and the report.</small></label>
       <p id="meas-error" class="form-error" role="alert"></p>
       <div class="dialog-actions"><button type="button" class="secondary" data-close="meas">Cancel</button><button type="submit" class="primary">Add measurement</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="rdform-dialog">
+    <form id="rdform-form" class="dialog-card">
+      <div class="dialog-heading"><div><p id="rdform-eyebrow" class="eyebrow">RADIUS</p><h2 id="rdform-title">Add</h2></div><button type="button" class="icon-button" data-close="rdform" aria-label="Close">×</button></div>
+      <div id="rdform-fields"></div>
+      <p id="rdform-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="rdform">Cancel</button><button type="submit" class="primary" id="rdform-submit">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="rsecret-dialog">
+    <form id="rsecret-form" class="dialog-card">
+      <div class="dialog-heading"><div><p class="eyebrow">RADIUS</p><h2>Show shared secret</h2></div><button type="button" class="icon-button" data-close="rsecret" aria-label="Close">×</button></div>
+      <p id="rsecret-lead" class="muted"></p>
+      <input id="rsecret-id" type="hidden">
+      <label>Your own password<input id="rsecret-password" type="password" required maxlength="256" autocomplete="current-password"></label>
+      <div id="rsecret-result" class="hidden">
+        <p>Shared secret: <code id="rsecret-value"></code> <button type="button" id="rsecret-copy" class="secondary">Copy</button></p>
+        <p class="fine-print">It is hidden again in 30 seconds and when this window closes. Showing it is recorded in the audit log. Five wrong passwords in ten minutes lock this for a while.</p>
+      </div>
+      <p id="rsecret-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="rsecret">Close</button><button type="submit" class="primary">Show secret</button></div>
     </form>
   </dialog>
 

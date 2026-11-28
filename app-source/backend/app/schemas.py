@@ -705,7 +705,7 @@ class SettingsChangeRequest(BaseModel):
     """Values for one group of settings on one or more access points. The values are validated field by field in
     app.services.ap_settings; nothing in them is ever used as a command."""
 
-    group: Literal["ntp", "syslog", "proxy", "snmp", "time", "banner", "ap"]
+    group: Literal["ntp", "syslog", "proxy", "snmp", "time", "banner", "ap", "auth_server"]
     ap_ids: list[str] = Field(min_length=1, max_length=20)
     values: dict[str, Any]
     acknowledge: bool = False

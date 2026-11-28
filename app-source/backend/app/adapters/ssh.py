@@ -86,6 +86,8 @@ def safe_command(command: str) -> str:
         return ""
     if tokens[0] == "wpa-passphrase":
         return "wpa-passphrase <redacted>"
+    if tokens[0] == "key" and len(tokens) > 1:
+        return "key <redacted>"                       # inside `wlan auth-server <name>`: the RADIUS shared secret
     start = 1 if tokens[0] == "no" else 0
     if tokens[start : start + 1] == ["snmp-server"] and len(tokens) > start + 1:
         keep = start + 2

@@ -59,7 +59,7 @@ def test_the_catalog_and_the_current_values(admin):
     client, csrf = admin
     ap_id = ssh_ap()
     catalog = client.get("/api/v1/settings/catalog").json()
-    assert [g["group"] for g in catalog["groups"]] == ["ntp", "syslog", "proxy", "snmp", "time", "banner", "ap"] and catalog["max_targets"] == 20
+    assert [g["group"] for g in catalog["groups"]] == ["ntp", "syslog", "proxy", "snmp", "time", "banner", "auth_server", "ap"] and catalog["max_targets"] == 20
     shown = client.get(f"/api/v1/aps/{ap_id}/settings")
     assert shown.status_code == 200
     data = shown.json()

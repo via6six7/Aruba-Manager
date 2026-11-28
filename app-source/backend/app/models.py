@@ -527,6 +527,70 @@ class FirmwareImage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
 
 
+class RadiusSettings(Base):
+    """The hosted RADIUS server's single settings row (id 1): on or off, its certificate authority and server certificate (keys encrypted), and the generation
+    number the server compares with to know when to reload."""
+
+    __tablename__ = "radius_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    server_name: Mapped[str] = mapped_column(String(253), default="", nullable=False)
+    ca_cert_pem: Mapped[str | None] = mapped_column(Text)
+    ca_key_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
+    server_cert_pem: Mapped[str | None] = mapped_column(Text)
+    server_key_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
+    generation: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class RadiusUser(Base):
+    """An 802.1X user. Only the NT hash is stored (encrypted); the password cannot be shown or recovered, only replaced."""
+
+    __tablename__ = "radius_users"
+    __table_args__ = (CheckConstraint("vlan IS NULL OR vlan BETWEEN 1 AND 4094", name="ck_radius_users_vlan"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    username: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    nt_hash_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    vlan: Mapped[int | None] = mapped_column(Integer)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notes: Mapped[str | None] = mapped_column(String(200))
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class RadiusMac(Base):
+    """A device allowed by MAC authentication (12 lower-case hex digits)."""
+
+    __tablename__ = "radius_macs"
+    __table_args__ = (UniqueConstraint("mac", name="uq_radius_macs_mac"), CheckConstraint("vlan IS NULL OR vlan BETWEEN 1 AND 4094", name="ck_radius_macs_vlan"))
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    mac: Mapped[str] = mapped_column(String(12), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(100))
+    vlan: Mapped[int | None] = mapped_column(Integer)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class RadiusClient(Base):
+    """An access point that may ask the server questions, with its own random shared secret (encrypted)."""
+
+    __tablename__ = "radius_clients"
+    __table_args__ = (UniqueConstraint("name", name="uq_radius_clients_name"), UniqueConstraint("address", name="uq_radius_clients_address"),
+                      UniqueConstraint("access_point_id", name="uq_radius_clients_ap"))
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    access_point_id: Mapped[str | None] = mapped_column(ForeignKey("access_points.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(48), nullable=False)
+    address: Mapped[str] = mapped_column(String(45), nullable=False)
+    secret_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (

@@ -45,3 +45,16 @@ def fw_env(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "firmware_public_host", "198.51.100.50")
     monkeypatch.setattr(cfg, "firmware_port", 8089)
     return cfg
+
+
+@pytest.fixture
+def radius_env(tmp_path, monkeypatch):
+    """Point the generated RADIUS files and the server's status file at scratch folders."""
+    from app.settings import get_settings
+
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "radius_managed_dir", tmp_path / "radius")
+    monkeypatch.setattr(cfg, "radius_status_dir", tmp_path / "radius-status")
+    monkeypatch.setattr(cfg, "radius_public_host", "198.51.100.50")
+    (tmp_path / "radius-status").mkdir()
+    return cfg

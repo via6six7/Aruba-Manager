@@ -1,0 +1,8 @@
+# Users (802.1X) and the MAC allow-list come from files the manager generates; nothing is read from anywhere else.
+files {
+	filename = /managed/users
+}
+
+files macauth {
+	filename = /managed/macs
+}
