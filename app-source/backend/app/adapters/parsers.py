@@ -9,6 +9,11 @@ from app.platforms import normalize_model
 _ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
+# Printed at login (and so sometimes as the first line of the first command's output) while an AP still has its default
+# management password, seen on real AP-325s. It is not configuration: left in, it makes a backup differ for no reason.
+_LOGIN_BANNERS = frozenset({"please change default password to private ones before any other operator."})
+
+
 def normalize_cli_output(value: str, command: str | None = None) -> str:
     text = _ANSI_RE.sub("", value).replace("\r\n", "\n").replace("\r", "\n")
     text = text.replace("cli output:", "", 1).strip()
@@ -21,6 +26,8 @@ def normalize_cli_output(value: str, command: str | None = None) -> str:
             cleaned.append("")
             continue
         if stripped.startswith("COMMAND="):
+            continue
+        if stripped.lower() in _LOGIN_BANNERS:
             continue
         if command_lower and stripped.lower() == command_lower:
             continue
@@ -58,6 +65,8 @@ def clean_raw_output(value: str, command: str) -> str:
     elif lines and lines[0].strip().lower().startswith("cli output:"):
         lines[0] = lines[0].split(":", 1)[1].lstrip()
     if lines and lines[0].strip().lower() == command.strip().lower():
+        lines.pop(0)
+    while lines and lines[0].strip().lower() in _LOGIN_BANNERS:
         lines.pop(0)
     return "\n".join(line.rstrip() for line in lines).strip("\n")
 
@@ -208,8 +217,15 @@ def _security_from_opmode(value: str) -> str:
     return normalized
 
 
+def _config_is_aos10(config: str) -> bool:
+    """The first line of an AP's running configuration is "version <release>"; AOS 10 prints 10.x."""
+    match = re.search(r"(?m)^\s*version\s+(\d+)\.", config)
+    return bool(match) and match.group(1) == "10"
+
+
 def parse_ssid_profiles(config: str) -> list[dict[str, Any]]:
     profiles: list[dict[str, Any]] = []
+    aos10 = _config_is_aos10(config)
     current: dict[str, Any] | None = None
     subordinate = {
         "essid", "type", "opmode", "wpa-passphrase", "vlan", "rf-band", "enable", "disable",
@@ -222,6 +238,8 @@ def parse_ssid_profiles(config: str) -> list[dict[str, Any]]:
     def flush() -> None:
         nonlocal current
         if current:
+            if aos10:
+                current["_unsupported"] = ["dot11v"]      # AOS 10 has no such setting (observed): never compared
             profiles.append(current)
             current = None
 

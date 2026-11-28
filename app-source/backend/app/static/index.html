@@ -202,7 +202,7 @@
 
         <section id="page-platforms" class="page">
           <div class="section-toolbar">
-            <p class="muted">Model and firmware policy is data-driven. Unknown, AOS 10, or out-of-range devices remain inventory/backup only until a reviewed catalog update permits writes. <button type="button" class="help-link" data-help="g-compat">What the statuses mean</button></p>
+            <p class="muted">Model and firmware policy is data-driven. Unknown, out-of-range, Central-managed, and not-yet-validated AOS 10 devices remain inventory/backup only until a reviewed catalog update permits writes. <button type="button" class="help-link" data-help="g-compat">What the statuses mean</button></p>
             <label class="compact-search">Filter<input id="platform-filter" type="search" placeholder="AP-515, Wi-Fi 6, outdoor…" autocomplete="off"></label>
           </div>
           <div id="platform-summary" class="summary-grid compact"></div>
@@ -348,6 +348,7 @@
       <input id="trust-ap-id" type="hidden">
       <label id="trust-rest-row" class="fingerprint-choice"><input id="trust-rest" type="checkbox"><span><strong>REST TLS certificate</strong><code id="trust-rest-fingerprint"></code><small id="trust-rest-subject"></small></span></label>
       <label id="trust-ssh-row" class="fingerprint-choice"><input id="trust-ssh" type="checkbox"><span><strong>SSH host key</strong><code id="trust-ssh-fingerprint"></code><small id="trust-ssh-algorithm"></small></span></label>
+      <label id="trust-factory-row" class="check-row"><input id="trust-factory" type="checkbox"><span><strong>This access point is at factory defaults</strong><small>The credential profile must hold the default login: user admin and the AP's serial number as the password. After you approve the SSH key, the manager sets a long random management password (the AP forces one at first login), keeps it encrypted in a credential profile of its own for this AP, and then reads the AP.</small></span></label>
       <div class="warning-callout"><strong>Trust-on-first-use warning</strong><span>A first connection cannot prove AP identity by itself. Verify out-of-band before approval.</span></div>
       <p id="trust-error" class="form-error" role="alert"></p>
       <div class="dialog-actions"><button type="button" class="secondary" data-close="trust">Cancel</button><button type="submit" class="danger-safe">Trust selected identity and discover</button></div>

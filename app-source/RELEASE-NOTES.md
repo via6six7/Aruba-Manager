@@ -1,6 +1,6 @@
-# Aruba Standalone Manager - package v0.1.5.2-alpha.2 (application release 0.1.4.5)
+# Aruba Standalone Manager - package v0.1.5.2-alpha.4 (application release 0.1.4.5)
 
-Package date: 2026-11-22. Supersedes v0.1.5.2-alpha.1 (do not install alpha.1: its client table showed two bogus clients on an AP with none). Built on v0.1.5.1-alpha.2 (the web GUI freeze fix), which this package keeps.
+Package date: 2026-11-22. Supersedes v0.1.5.2-alpha.1, -alpha.2 and -alpha.3. Do not install alpha.1 (its client table showed two bogus clients on an AP with none) or alpha.2 (it could not connect over SSH to any AP on port 22: the approved host key never matched). alpha.3 has that fix but not the factory-setup and AOS 10 write support below. Built on v0.1.5.1-alpha.2 (the web GUI freeze fix), which this package keeps.
 
 ## What is new
 
@@ -16,6 +16,10 @@ Package date: 2026-11-22. Supersedes v0.1.5.2-alpha.1 (do not install alpha.1: i
 - **Security, Network Services and Guests & Clients.** Read-only views of authentication, access rules, SNMP, syslog and
   proxy from the latest backup, plus live panels and a client table read from the AP (`show summary`, `show clients`).
 - **Help & CLI guide.** A searchable guide whose every entry is labelled by how well it is verified.
+- Since alpha.3: factory-default APs can be set up from the trust dialog; an AP-325 on AOS 10.4.1.10 or 10.4.1.9 that is not set up in Central can be changed from here.
+- Since alpha.2: SSH to port 22 can now be trusted (alpha.2 could not discover an AP over SSH); factory-default APs can be set up from the
+  trust dialog (new random management password, kept encrypted per AP); an AP-325 on AOS 10.4.1.10 or 10.4.1.9 that is not set up in
+  Central can be changed from here (SSID profiles, with canary, verify and rollback), tested on one real AP of each release.
 - Since alpha.1, checked on a real AP-325 (AOS 10.4.1.9, over its serial console): the client-table fix above, a quick snapshot of 16
   commands that all answer, and 34 Help entries now labelled "seen on your AP".
 - Fixes: SSH host-key probing never worked before (every probe reported "unreachable"); dialog sizing.
@@ -27,12 +31,14 @@ Package date: 2026-11-22. Supersedes v0.1.5.2-alpha.1 (do not install alpha.1: i
   it has been seen, and the running-configuration stanzas for an auth server, SNMP and an HTTP proxy have never been seen on
   real hardware: those parsers are tested on synthetic data and say "not recognised" rather than guess.
 - The heat map is a planning estimate with rule-of-thumb wall losses; it has not been compared with a site survey.
-- The application's SSH and REST collectors had not been run against a real AP when this package was built (the commands were
-  run over the AP's serial console). `show tech-support` has not been run on a real AP.
+- The AP-315 has not been seen on AOS 10 or Instant: only the AP-325 was written to (two releases). REST has never been exercised on a real
+  AP. WPA2-Enterprise, 802.11r and `show tech-support` have not been run on a real AP.
+- The application's SSH collectors and deployment engine were run against real AP-325s from a development machine through the
+  application's own API and worker code; the packaged installer and a fresh Proxmox VM running this package had not done so when it was built.
 
 ## Upgrading
 
-Migrations `0004` to `0007` run automatically at start-up. Take a database backup and keep the master key before upgrading
+Migrations `0004` to `0008` run automatically at start-up. Take a database backup and keep the master key before upgrading
 (see docs/UPGRADE.md).
 
 ---

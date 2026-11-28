@@ -1,10 +1,28 @@
-ARUBA MANAGER v0.1.5.2-alpha.2 VALIDATION RESULTS
+ARUBA MANAGER v0.1.5.2-alpha.4 VALIDATION RESULTS
 Generated: 2026-11-22
 Embedded application: v0.1.4.5 (release number unchanged; application source changed substantially)
 Built on: v0.1.5.1-alpha.2 (web GUI freeze fix), which this package keeps.
-Supersedes v0.1.5.2-alpha.1, which should not be installed (see the real access point section below).
+Supersedes v0.1.5.2-alpha.1, -alpha.2 and -alpha.3, which should not be installed (see the real access point and Proxmox sections below).
 
 PASSED
+- REAL access points through this application's own API and worker code (run from a development machine against a scratch database, NOT
+  from the packaged VM): two AP-325s, one on AOS 10.4.1.10 and one on 10.4.1.9, both with the default login changed by this application.
+  On each: import, identity probe (the host key equalled an independent ssh-keyscan), trust, discovery over SSH, assessment as writable
+  (supported_aos10_local), a preview carrying the 802.11v warning, a canary deployment with a pre-change backup, read-back from the
+  running configuration, an edit and redeploy, a rollback, and a removal. The AP-325 on 10.4.1.10 ended with its configuration line for
+  line as it started; the one on 10.4.1.9 differed only by the factory SSID "SetMeUp" and its access rule, which the AP itself deletes when
+  the first SSID is committed. Factory-default setup (default login, forced new management password, fresh login with the new one) was run on
+  the 10.4.1.10 AP. Defects found this way and fixed here: the AOS 10 SSID profile has no `dot11v` (the whole transaction was rejected with
+  `% Parse error`); a login banner could lead a backup. A fleet deployment to both APs and a deliberately bad profile were written but could not be run
+  (the development machine lost its network path to the APs). No AP-315 was available.
+- a REAL Proxmox VE 9.2.3 host and a REAL access point, with package v0.1.5.2-alpha.2 (the installer logic is identical in this
+  package; only the application changed): the guided installer created VM 100, the application built and answered /readyz about
+  three minutes after the VM started, its web assets and Help content were byte-identical to the package, and its certificate
+  matched the one read from the VM through Proxmox. The application then probed the real AP-325 over SSH (identity read, the host
+  key matched an independent ssh-keyscan) and then FAILED to discover it: the approved host key was pinned as "[host]:22", which
+  asyncssh never matches on the default port. That is the defect fixed in this package; an earlier attempt of the same install
+  had silently run alpha.1 application code because a different installer than the one intended was used, which is why the build
+  was verified from inside the VM before any test was trusted. The fixed package has not been installed yet.
 - a REAL access point, read-only: an HPE Aruba AP-325 (AOS 10.4.1.9 LSR, factory configuration, DHCP address, no clients) was
   connected over its USB serial console (9600 8N1). After its forced first-login management-password change, the 16 quick-snapshot
   commands, `show clients`, `show running-config` and several others were run, and their output was sanitised into
@@ -19,21 +37,21 @@ PASSED
 - go vet ./... for linux/amd64, windows/amd64 and windows/arm64 (Go 1.27.3)
 - go test ./... on linux/amd64: 72 Go test functions, all passing (they verify the application source against its manifest)
 - Windows AMD64 and ARM64 executables rebuilt with Go 1.27.3 (-trimpath -buildvcs=false -s -w -H=windowsgui,
-  main.version=0.1.5.2-alpha.2, main.commit=packaged-prebuilt): PE machine 0x8664 / 0xAA64, GUI subsystem; a second build from the
+  main.version=0.1.5.2-alpha.4, main.commit=packaged-prebuilt): PE machine 0x8664 / 0xAA64, GUI subsystem; a second build from the
   same source is bit-identical; each executable contains the new version string and no trace of the old one
-- application tests (scripts/verify.sh steps, run through an equivalent environment): 399 pytest passed, including
+- application tests (scripts/verify.sh steps, run through an equivalent environment): 442 pytest passed, including
     backups/scheduler/off-host copies, diff, identity parsing against the real AP-325 captures, diagnostics collector against an
     in-process SSH server imitating an Aruba CLI, sites/floor plans API, the heat-map maths (run under node against hand-computed
     values), the security/network-config analysis, live-reading parsers, the help content and search (under node), and static-asset
     and Content-Security-Policy guards; Python compileall; node --check of every browser script; bash -n of every script
 - mutation checks: deliberately broken copies of the scheduler/diff, collector, masking, API permission, RF maths, analysis, parser and
   search code were each caught by at least one test (several gaps found this way were fixed before packaging)
-- headless-browser run of the REAL web GUI scripts with stubbed API data: 38 scenarios (dashboard, backups, diagnostics, sites and
+- headless-browser run of the REAL web GUI scripts with stubbed API data: 39 scenarios (dashboard, backups, diagnostics, sites and
   floor editor with drawing/scale/save, security, network services, guests and clients, help), zero JavaScript errors, no secret value
   present in any rendered page, viewer role read-only
 - real-stack Docker tests on PostgreSQL with a worker container (derived image = the existing application image with this
   package's application/ and alembic/ copied over it), each upgrading a database that held legacy backups made by the previous code:
-    * migration chain 0003 -> 0004 -> 0005 -> 0006 -> 0007 applied
+    * migration chain 0003 -> 0004 -> 0005 -> 0006 -> 0007 -> 0008 applied
     * diagnostics: 16/16 checks (real SSH from the worker to an imitation CLI, 2 MiB of prompt-lookalike output intact, masking,
       raw/masked downloads audited, retention)
     * sites and maps: 19/19 (3 MiB plan through the real HTTPS server, byte-identical round trip, size limits, revision guard,
@@ -41,14 +59,17 @@ PASSED
     * help and static assets: 7/7 (every new script served under the strict CSP, help content complete inside the image)
     * live readings: 11/11 (real show summary capture parsed, planted secret never stored, client table parsed, client data absent
       from the AP list, jobs and audit log)
-    No traceback in the API or worker logs in any run.
-- application source manifest (160 listed files), archive (161 with the manifest) and fingerprints regenerated and verified by the packaging tools
+    * off-host SFTP copy (pinned host key on a non-default port): probe, wrong password refused without echoing it, test connection,
+      a different host key refused, a new backup labelled and copied off-host
+    No traceback in the API or worker logs in the migration, sites, help, diagnostics and live-reading runs. The SFTP run logs exactly
+    two, for the two jobs it fails on purpose (wrong password, wrong host key); the worker logs any failed job with its traceback.
+- application source manifest (168 listed files), archive (169 with the manifest) and fingerprints regenerated and verified by the packaging tools
 - the finished archives were extracted fresh into empty directories and checked: the .tar.gz, the .zip and the source tree are
-  byte-identical (216 files, script permissions kept); the packaging tools report every list, the application archive and both
-  fingerprints as matching; the embedded application archive's 160 manifest entries verify and the full application test suite
-  (399 tests) passes when run from that extraction, which is exactly what the VM builds from
+  byte-identical (224 files, script permissions kept); the packaging tools report every list, the application archive and both
+  fingerprints as matching; the embedded application archive's 168 manifest entries verify and the full application test suite
+  (442 tests) passes when run from that extraction, which is exactly what the VM builds from
 - on a Windows workstation, from the extracted ZIP under a 185-character root (the longest packaged file path was then 258 characters):
-  Verify-Package.ps1 verified 215 files with no unmanifested files. Windows PowerShell 5.1 cannot open a path of 260 characters or
+  Verify-Package.ps1 verified 223 files with no unmanifested files. Windows PowerShell 5.1 cannot open a path of 260 characters or
   more: a first attempt with a longer root failed with "Missing" for files that were present, so extract to a short folder such as
   C:\ArubaManager;
   the launcher's own Get-SourceFingerprint function reproduces the stamped fingerprint for both architectures (so the prebuilt
@@ -56,13 +77,16 @@ PASSED
   Unix-only by design), 0 failed
 
 NOT PERFORMED
-- a live Proxmox install from this package at the time it was built (the installer logic is unchanged apart from its version label); a
-  guided install on a Proxmox VE 9.2.3 host was planned next and its outcome is reported separately, not in this file
+- a live Proxmox install of THIS package (alpha.4); alpha.2 was installed (see above) and the installer logic is unchanged, but this
+  application has not yet run on a VM against real APs
+- anything on an AP-315 (not seen on AOS 10 or Instant), a fleet deployment to several real APs, WPA2-Enterprise or 802.11r on a real AP, REST on a real AP
 - a real NAS for off-host copies; a multi-AP Instant cluster; an AP-315 or AP-535
 - running configurations with an auth server, SNMP or an HTTP proxy configured (those stanzas use documented names tested on synthetic
   configurations; only a factory configuration has been seen) and a `show clients` row with a real client in it (the empty table was
   captured; cell formats such as Signal and Speed are unconfirmed)
-- the application's own SSH and REST support-bundle collection against a real AP, and `show tech-support` on any real AP
+- the application's own SSH discovery, backup and support-bundle collection against a real AP succeeding (alpha.2 reached the AP and
+  stopped at host-key trust; the fix is tested against asyncssh's own lookup, not yet against the AP), REST on any real AP, and
+  `show tech-support` on any real AP
 - any comparison of the predicted heat map with a site survey
 - Authenticode signing and a rebuild on an approved release host
 - execution of the new executables under Windows Defender / SmartScreen / EDR

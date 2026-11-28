@@ -39,6 +39,7 @@ from app.adapters.ssh import (
     _ALLOWED_KEX_ALGS,
     _ALLOWED_MAC_ALGS,
     _import_asyncssh,
+    pinned_known_hosts,
 )
 from app.crypto import CryptoBox
 from app.models import AccessPoint, BackupPolicy, ConfigBackup, utcnow
@@ -242,7 +243,7 @@ async def _sftp_run(cfg: TargetConfig, name: str, data: bytes, remove_after: boo
         host=s["host"],
         port=int(s["port"]),
         username=s["username"],
-        known_hosts=f"[{s['host']}]:{s['port']} {s['host_key_line']}\n".encode("ascii"),
+        known_hosts=pinned_known_hosts(s["host"], int(s["port"]), s["host_key_line"]),
         agent_path=None,
         config=None,
         connect_timeout=settings.network_connect_timeout_seconds,

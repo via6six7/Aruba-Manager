@@ -460,7 +460,7 @@ function renderPlatformCatalog() {
   [
     ['Cataloged models', catalog.model_count, `policy ${catalog.catalog_version}`],
     ['Instant-capable', catalog.models.filter((item) => item.management_modes.includes('instant8')).length, `through ${catalog.effective_instant_release}`],
-    ['AOS 10 detected', catalog.models.filter((item) => item.management_modes.includes('aos10')).length, 'local writes blocked on AOS 10'],
+    ['AOS 10 detected', catalog.models.filter((item) => item.management_modes.includes('aos10')).length, 'writes only where validated on hardware'],
     ['6 GHz capable', catalog.models.filter((item) => item.wlan_bands.includes('6')).length, 'hardware capability; runtime is authoritative'],
   ].forEach(([label, value, note]) => {
     const card = document.createElement('article');
@@ -1211,6 +1211,8 @@ function openTrustDialog(ap) {
   $('#trust-rest-subject').textContent = [ap.tls_subject, ap.tls_issuer ? `Issuer: ${ap.tls_issuer}` : null].filter(Boolean).join(' · ');
   $('#trust-ssh-fingerprint').textContent = ap.ssh_host_key_fingerprint || 'Unavailable';
   $('#trust-ssh-algorithm').textContent = ap.capabilities?.ssh_host_key_algorithm || '';
+  $('#trust-factory').checked = false;
+  $('#trust-factory-row').classList.toggle('hidden', !sshAvailable);
   $('#trust-dialog').showModal();
 }
 
@@ -1219,6 +1221,11 @@ async function handleTrust(event) {
   $('#trust-error').textContent = '';
   const ap = findAp($('#trust-ap-id').value);
   if (!ap) return;
+  const factory = $('#trust-factory').checked;
+  if (factory && $('#trust-rest').checked) {
+    $('#trust-error').textContent = 'A factory-default access point is set up over SSH only: untick the REST certificate.';
+    return;
+  }
   try {
     await api(`/api/v1/aps/${ap.id}/trust`, {
       method: 'POST',
@@ -1227,10 +1234,11 @@ async function handleTrust(event) {
         rest_fingerprint_sha256: $('#trust-rest').checked ? ap.tls_fingerprint_sha256 : null,
         trust_ssh: $('#trust-ssh').checked,
         ssh_host_key_fingerprint: $('#trust-ssh').checked ? ap.ssh_host_key_fingerprint : null,
+        factory_default: factory,
       }),
     });
     $('#trust-dialog').close();
-    showToast('Identity approved. Authenticated discovery queued.');
+    showToast(factory ? 'Identity approved. Setting the AP’s management password, then reading it.' : 'Identity approved. Authenticated discovery queued.');
     await loadPage('aps');
   } catch (error) {
     $('#trust-error').textContent = error.message;

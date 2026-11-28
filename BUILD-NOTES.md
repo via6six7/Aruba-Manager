@@ -1,4 +1,4 @@
-# v0.1.5.2-alpha.2 Engineering Build Notes
+# v0.1.5.2-alpha.4 Engineering Build Notes
 
 ## Repair objective
 
@@ -15,7 +15,7 @@ same class of failure cannot pass installation. Details: `HOTFIX-NOTES.md`.
   checked against go.dev's published value, and go.dev's Windows archive hash
   equals the pin in `Build-And-Launch.ps1` / `admin/Build-Installer.ps1`).
 - Flags: `CGO_ENABLED=0 GOOS=windows GOARCH={amd64,arm64} go build -trimpath
-  -buildvcs=false -ldflags "-s -w -H=windowsgui -X main.version=0.1.5.2-alpha.2
+  -buildvcs=false -ldflags "-s -w -H=windowsgui -X main.version=0.1.5.2-alpha.4
   -X main.commit=packaged-prebuilt"` (the package's own source-fallback recipe).
 - `gofmt` clean; `go vet` clean for linux/amd64, windows/amd64, windows/arm64.
 - Executables are not Authenticode-signed and were not built on an approved release

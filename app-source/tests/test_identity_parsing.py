@@ -191,10 +191,14 @@ def test_a_fresh_aos10_ap_is_identified_and_explained_honestly():
     assert (parsed["model"], parsed["firmware_version"], parsed["serial_number"]) == ("AP-325", "10.4.1.9", "CNTESTSER1")
     assert parsed["mac_address"] == "aa:bb:cc:dd:ee:01" and parsed["name"] == "SetMeUp-DD:EE:01"
     identity = parse_identity(outputs)
-    assessment = assess_platform(parsed["model"], parsed["firmware_version"], identity=identity)
+    # 10.4.1.9 was written to on a real AP-325 (2026-11-22), so a local-mode AP on it is writable; any other release is explained, not allowed
+    local = assess_platform(parsed["model"], parsed["firmware_version"], identity=identity)
+    assert (local.compatibility_status, local.write_eligible, local.os_family) == ("supported_aos10_local", True, "aos10")
+    assessment = assess_platform(parsed["model"], "10.4.2.0", identity=identity)
     assert (assessment.compatibility_status, assessment.write_eligible, assessment.os_family) == ("central_managed", False, "aos10")
     # it must not claim the AP is "Central managed" when it says Central is not set up
     assert "not connected to Aruba Central" in assessment.compatibility_reason
+    assert "written to on hardware" in assessment.compatibility_reason and "AP-325 on 10.4.1.10" in assessment.compatibility_reason
     assert "8.0.0.0 through 8.10.0.x" in assessment.compatibility_reason          # what Instant release it could be converted to
     connected = assess_platform("AP-325", "10.4.1.9", identity={"aruba_central": "Set Up"})
     assert connected.compatibility_reason.startswith("AOS 10 is Aruba Central managed")
@@ -269,12 +273,12 @@ def test_the_earlier_8_10_sample_has_no_class_or_members_and_that_is_fine():
 
 
 def test_discovery_of_a_fresh_aos10_ap_stores_the_honest_reason(isolated_db, credential, monkeypatch):
-    ap = make_ap(isolated_db, credential, tls_fingerprint_sha256=":".join(["AB"] * 32), firmware_version="10.4.1.9")
+    ap = make_ap(isolated_db, credential, tls_fingerprint_sha256=":".join(["AB"] * 32), firmware_version="10.4.2.0")
 
     class FakeAdapter:
         def discover(self):
             parsed = parse_discovery(fresh_outputs(), "rest")
-            return DiscoveryResult(protocol="rest", name=parsed["name"], model=parsed["model"], firmware_version=parsed["firmware_version"],
+            return DiscoveryResult(protocol="rest", name=parsed["name"], model=parsed["model"], firmware_version="10.4.2.0",
                                    serial_number=parsed["serial_number"], device_data={"identity": parse_identity(fresh_outputs())}, configuration="")
 
     monkeypatch.setattr(worker, "_adapter", lambda *a, **k: FakeAdapter())

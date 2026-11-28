@@ -3,7 +3,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
-from typing import Any
+from typing import Any, NamedTuple
 
 
 _SECURITY_TO_OPMODE = {
@@ -34,6 +34,23 @@ _STATE_KEYS = (
     "deny_inter_user_bridging",
     "deny_local_routing",
 )
+
+
+class Dialect(NamedTuple):
+    """Which SSID-profile settings an access point's CLI accepts."""
+
+    name: str
+    unsupported: frozenset[str]
+
+
+INSTANT8 = Dialect("instant8", frozenset())
+# AOS 10 in local mode (observed on a real AP-325, 10.4.1.10): the SSID profile has no `dot11v` command ("% Parse error"),
+# so sending it makes the AP reject the whole transaction. The setting is left out and never compared.
+AOS10_LOCAL = Dialect("aos10_local", frozenset({"dot11v"}))
+
+
+def dialect_for(os_family: str | None) -> Dialect:
+    return AOS10_LOCAL if (os_family or "").lower() == "aos10" else INSTANT8
 
 
 def canonical_state(value: dict[str, Any]) -> dict[str, Any]:
@@ -122,7 +139,10 @@ def verify_profile_state(desired: dict[str, Any], actual: dict[str, Any] | None)
         return {"matches": False, "differences": [{"field": "profile", "expected": "present", "actual": "missing"}]}
     expected = canonical_state(desired)
     differences: list[dict[str, Any]] = []
+    not_applicable = set(actual.get("_unsupported") or ())          # settings this AP's CLI does not have (AOS 10: dot11v)
     for key, expected_value in expected.items():
+        if key in not_applicable:
+            continue
         actual_value = actual.get(key)
         if actual_value != expected_value:
             differences.append({"field": key, "expected": expected_value, "actual": actual_value})
@@ -241,6 +261,7 @@ def ssh_ssid_commands(
     passphrase: str | None = None,
     action: str = "create",
     previous_state: dict[str, Any] | None = None,
+    dialect: Dialect = INSTANT8,
 ) -> list[str]:
     """Build a bounded Aruba Instant CLI transaction.
 
@@ -330,4 +351,15 @@ def ssh_ssid_commands(
             "commit apply",
         ]
     )
+    if dialect.unsupported:
+        commands = [c for c in commands if _setting_of(c) not in dialect.unsupported]
     return commands
+
+
+_SETTING_COMMAND = {"dot11v": "dot11v"}
+
+
+def _setting_of(command: str) -> str | None:
+    """The canonical-state setting a configuration command belongs to (only the ones that differ between dialects)."""
+    head = command.removeprefix("no ").split(" ", 1)[0]
+    return _SETTING_COMMAND.get(head)

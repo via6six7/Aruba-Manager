@@ -14,7 +14,7 @@ from app.adapters.parsers import clean_raw_output, cli_rejection, normalize_cli_
 from app.adapters.tables import parse_summary_facts
 from app.adapters.rest import ArubaInstantRestSession
 from app.adapters.ssh import collect_ssh_sections, run_ssh_commands, run_ssh_config_commands
-from app.wlan import rest_profile_requires_replacement, rest_ssid_payload, ssh_ssid_commands
+from app.wlan import INSTANT8, Dialect, rest_profile_requires_replacement, rest_ssid_payload, ssh_ssid_commands
 
 
 _DISCOVERY_COMMANDS = [
@@ -185,12 +185,14 @@ class ArubaInstantSSHAdapter:
         username: str,
         password: str,
         expected_host_key_line: str | None,
+        dialect: Dialect = INSTANT8,
     ) -> None:
         self.address = address
         self.port = port
         self.username = username
         self.password = password
         self.expected_host_key_line = expected_host_key_line
+        self.dialect = dialect
 
     def _run(self, commands: list[str]) -> dict[str, str]:
         raw = run_ssh_commands(
@@ -254,6 +256,7 @@ class ArubaInstantSSHAdapter:
                 passphrase=passphrase,
                 action="create",
                 previous_state=previous_state,
+                dialect=self.dialect,
             )
         )
 

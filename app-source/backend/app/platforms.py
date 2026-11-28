@@ -183,8 +183,9 @@ class PlatformCatalog:
             instant = f" (the catalog lists {model} for Instant {definition.instant_min} through {definition.instant_max})"
         return (
             "This access point runs AOS 10 firmware and reports that it is not connected to Aruba Central. "
-            f"This manager manages Instant AOS-8 only, so local changes are blocked. Convert it to a supported "
-            f"Instant release{instant}, or onboard it in Aruba Central."
+            "Local changes are limited to the models and AOS 10 releases that were written to on hardware "
+            f"({', '.join(f'{m} on {r}' for m, rels in AOS10_LOCAL_WRITE_VALIDATED.items() for r in rels)}); this one is not on that list. "
+            f"Convert it to a supported Instant release{instant}, or onboard it in Aruba Central."
         )
 
     def assess(
@@ -217,6 +218,23 @@ class PlatformCatalog:
             "hardware_six_ghz_capable": bool(definition and "6" in definition.wlan_bands),
             "runtime_radio_inventory_authoritative": True,
         }
+
+        if major == 10 and normalized and definition is not None and aos10_local_write_validated(normalized, firmware_version, identity, managed_via):
+            return PlatformAssessment(
+                model=normalized,
+                cataloged=True,
+                os_family="aos10",
+                management_mode="aos10_local",
+                compatibility_status="supported_aos10_local",
+                compatibility_reason=(
+                    f"{normalized} on AOS {firmware_version} is not set up in Aruba Central and is managed locally; the common WLAN "
+                    "transaction was validated on this model and release. 802.11v is not available in the AOS 10 SSID profile and is not applied."
+                ),
+                write_eligible=True,
+                catalog_version=self.catalog_version,
+                capabilities=base_capabilities,
+                definition=definition,
+            )
 
         if major == 10:
             return PlatformAssessment(
@@ -404,6 +422,23 @@ class PlatformCatalog:
             capabilities=base_capabilities,
             definition=definition,
         )
+
+
+# AOS 10 firmware on an AP that is NOT set up in Aruba Central ("Aruba Central: Not Set Up", "Managed Via: Local") runs the same
+# local, Instant-style CLI. Writes are allowed only for the model + firmware pairs that were actually exercised on hardware:
+# a commit-model SSID transaction, read back from the running configuration, then deleted (AP-325, 10.4.1.10, 2026-11-22).
+# Extend this list only after repeating that on the new model or release.
+AOS10_LOCAL_WRITE_VALIDATED: dict[str, tuple[str, ...]] = {
+    "AP-325": ("10.4.1.10", "10.4.1.9"),
+}
+
+
+def aos10_local_write_validated(model: str | None, firmware_version: str | None, identity: dict | None, managed_via: str | None) -> bool:
+    identity = identity if isinstance(identity, dict) else {}
+    central = str(identity.get("aruba_central") or "").strip().lower()
+    local = str(managed_via or identity.get("managed_via") or "").strip().lower() == "local"
+    releases = AOS10_LOCAL_WRITE_VALIDATED.get(model or "", ())
+    return bool(local and "not set up" in central and firmware_version and str(firmware_version).strip() in releases)
 
 
 def normalize_model(value: str | None) -> str | None:
@@ -617,6 +652,11 @@ def profile_compatibility(assessment: PlatformAssessment, desired: dict[str, Any
         )
 
     warnings: list[str] = []
+    if assessment.os_family == "aos10" and desired.get("dot11v"):
+        warnings.append(
+            "802.11v (BSS transition) is not an SSID setting on AOS 10 in local mode: it is not sent to this AP and not compared "
+            "afterwards. The profile keeps it for Instant APs."
+        )
     if "6" in available:
         warnings.append(
             "This AP is 6 GHz capable, but v0.1.4.5 common profiles intentionally manage only 2.4/5 GHz. "

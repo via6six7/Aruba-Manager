@@ -41,7 +41,7 @@ docker compose up -d --no-build --force-recreate migrate api worker
 - File is mounted read-only.
 - Preflight and application startup independently validate the digest and schema.
 - Entries are complete replacements, not partial merges.
-- AOS 10 is still blocked from local writes by detected firmware major version.
+- AOS 10 is blocked from local writes unless the AP is in local mode (not set up in Central) and its model and release are in the validated list in `app/platforms.py`.
 - Unknown/newer firmware remains read-only unless an explicit reviewed range is supplied.
 
 The digest prevents an unexpected local modification from silently changing deployment eligibility. It does not prove the supplied policy is correct. Review current vendor platform documentation, use exact model suffixes, keep `common_wlan_profile=false` until representative apply/remove/rollback tests pass, and retain the file/digest with the change record.

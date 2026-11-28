@@ -1,4 +1,4 @@
-ARUBA STANDALONE MANAGER INSTALLER v0.1.5.2-alpha.2
+ARUBA STANDALONE MANAGER INSTALLER v0.1.5.2-alpha.4
 PRODUCTION-CANDIDATE ALPHA
 
 1. Delete or rename every previously extracted installer folder.
@@ -30,13 +30,18 @@ set inside the application containers, so AP-management traffic stays direct.
 Required destinations: archive.ubuntu.com, security.ubuntu.com, download.docker.com,
 cgr.dev, pypi.org, files.pythonhosted.org.
 
-THIS RELEASE (v0.1.5.2-alpha.2)
+THIS RELEASE (v0.1.5.2-alpha.4)
 - Adds scheduled backups with change history and off-host copies, Diagnostics (health findings and support bundles),
   Sites & Maps (floor plans and a predicted heat map), read-only Security / Network Services / Guests & Clients pages
   with live readings from the AP, and a searchable Help & CLI guide. Keeps the v0.1.5.1-alpha.2 freeze fix.
 - The installer is unchanged except for its version label and rebuilt binaries. The application release number stays 0.1.4.5.
 - FIRST THINGS TO TRY on the new VM (details in ACCEPTANCE-CHECKLIST.md): add and trust your AP, take a backup, open
   Diagnostics, press "Refresh from AP" on Guests & Clients, and open "Help & CLI guide".
+- NEW IN THIS PACKAGE: factory-default APs can be set up from the trust dialog, and an AP-325 on AOS 10.4.1.10 or 10.4.1.9 that is not set up
+  in Central can now be changed from here (tested on one real AP of each release); the AP-315 is not covered yet.
+- SINCE v0.1.5.2-alpha.2: SSH connections to port 22 could never be trusted (the approved host key was pinned in a form asyncssh
+  does not match for the default port), so an AP reachable only over SSH, such as an AOS 10 AP-325, could not be discovered. Fixed.
+  Found by installing alpha.2 on Proxmox VE 9.2.3 and importing a real AP-325; use this package, not alpha.1 or alpha.2.
 - SINCE v0.1.5.2-alpha.1: use this package, not alpha.1. A real AP-325 (AOS 10.4.1.9) was connected over its serial console and
   every quick-snapshot command was run on it. That found and fixed (1) a client table that showed two bogus clients when the
   AP had none, (2) a factory SSID listed as a guest network because its configuration says `captive-portal disable`, and (3) a

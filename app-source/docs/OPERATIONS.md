@@ -312,6 +312,29 @@ on anything not observed, and any secret, MAC address, serial or private address
 entries stay *expected* until a real running configuration has been seen. The first things worth capturing next:
 a row of `show clients` with a client connected, `show tech-support`, a configuration with an auth server, SNMP or a proxy set, and anything from an AP-315 or AP-535.
 
+## Factory-default access points, and AOS 10 in local mode
+
+**Factory-default AP.** A factory AP accepts user `admin` with its serial number as the password and then refuses to give a shell until a
+new management password is set (seen on AP-325s on AOS 10.4.1.9 and 10.4.1.10, over serial and SSH). To bring one in:
+
+1. Create a credential profile: user `admin`, password = the AP's serial number, preferred protocol SSH.
+2. Add the access point (its DHCP address). It stops at *awaiting trust* with its SSH host-key fingerprint.
+3. Open **Review trust**, compare the fingerprint (for example with `ssh-keyscan -t ed25519 <ip>` from another machine), tick **This access
+   point is at factory defaults**, and approve. Only the SSH identity can be trusted this way.
+4. The worker sets a random 24-character management password, stores it encrypted in a new credential profile named `<AP> device login`
+   that only this AP uses, confirms it with a fresh login, and then discovers the AP. The profile with the default login is left alone.
+
+If the job fails, the AP is unchanged unless the message says its password was changed; in that case the new credential is kept, and the
+Jobs page and the audit log say which profile holds it. A device that is not at factory defaults is not touched. Anything else that reads
+an AP still at factory defaults fails with `factory_default_ap` rather than answering the AP's prompt.
+
+**Changing an AOS 10 AP.** An AOS 10 access point that reports `Aruba Central: Not Set Up` and `Managed Via: Local` runs the local,
+Instant-style CLI. It is writable (`supported_aos10_local`) only for the model and releases that were written to on hardware, listed in
+`AOS10_LOCAL_WRITE_VALIDATED` in `app/platforms.py`: AP-325 on 10.4.1.10 and 10.4.1.9. Add a model or release only after repeating the cycle
+on it (a transaction with `commit apply`, read back, edit, rollback, remove). The SSID profile on AOS 10 has no `dot11v`: it is not sent and
+not compared, and the preview warns. The first SSID committed on a factory AP also makes the AP delete its own factory `SetMeUp` SSID and
+access rule; that is the AP's behaviour, not a deployment error.
+
 ## Off-host copies
 
 The appliance's backups live in its own database. If the VM is lost they are lost with it, so

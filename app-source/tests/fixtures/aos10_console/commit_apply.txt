@@ -1,0 +1,12 @@
+configure terminal
+Please type "commit apply" for configuration to take effect.
+We now support CLI commit model, please type "commit apply" for configuration to take effect.
+aa:bb:cc:dd:ee:01 (config) # 
+wlan ssid-profile CtlTest
+aa:bb:cc:dd:ee:01 (SSID Profile "CtlTest") # 
+dot11v
+                                                  ^
+% Parse error
+commit apply
+committing configuration...
+configuration committed.

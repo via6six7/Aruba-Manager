@@ -518,15 +518,19 @@ def trust_access_point_identity(
         trusted.append("ssh")
     if not trusted:
         raise HTTPException(status_code=422, detail="select at least one reachable device identity")
+    if payload.factory_default and trusted != ["ssh"]:
+        # A factory-default AP has no REST service to speak of, and its password can only be changed over its CLI.
+        raise HTTPException(status_code=422, detail="a factory-default access point is set up over SSH only: trust the SSH identity and nothing else")
 
     ap.status = "queued"
     ap.last_error = None
     job = enqueue_job(
         db,
-        job_type="discover",
+        # The first login of a factory-default AP forces a new management password, so it is set before anything is read.
+        job_type="factory_setup" if payload.factory_default else "discover",
         access_point_id=ap.id,
         requested_by=auth.user.id,
-        payload={"trusted_protocols": trusted},
+        payload={"trusted_protocols": trusted, **({"factory_default": True} if payload.factory_default else {})},
     )
     record_event(
         db,
@@ -534,7 +538,7 @@ def trust_access_point_identity(
         actor_user_id=auth.user.id,
         object_type="access_point",
         object_id=ap.id,
-        details={"protocols": trusted},
+        details={"protocols": trusted, "factory_default": payload.factory_default},
     )
     db.commit()
     db.refresh(job)

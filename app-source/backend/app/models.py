@@ -503,7 +503,7 @@ class Job(Base):
     __table_args__ = (
         CheckConstraint(
             "job_type IN ('probe','discover','backup','deploy','rollback_deployment','export_probe','export_test',"
-            "'diagnostics','observe')",
+            "'diagnostics','observe','factory_setup')",
             name="ck_jobs_type",
         ),
         CheckConstraint("status IN ('queued','running','succeeded','failed')", name="ck_jobs_status"),

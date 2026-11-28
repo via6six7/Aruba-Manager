@@ -1,0 +1,145 @@
+a-basic-rates                          [6,9,12,18,24,36,48,54],define a set of modulation rates to use for the clients on the 5GHz band
+a-beacon-rate                          [6,9,12,18,24,36,48,54,default],define beacon rate to use on the 5GHz band
+a-max-tx-rate                          [6,9,12,18,24,36,48,54],configures the specify the maximum transmission rate for the 5GHz band
+a-min-tx-rate                          [6,9,12,18,24,36,48,54],configures the specify the minimum transmission rate for the 5GHz band
+a-tx-rates                             [6,9,12,18,24,36,48,54],configures specify transmission rate at which Instant AP can transmit data to the clien
+accounting-server
+advertise-ap-name                      If enabled, this VAP will broadcast the AP Name information in the beacons frames
+air-time-limit
+allowed-5ghz-radio                     first-dot11a-radio-only/second-dot11a-radio-only/all, only take effect when split-5ghz-radio enabled
+auth-pkt-mac-format
+auth-req-thresh
+auth-server                            Authentication Server
+auth-survivability
+bandwidth-limit
+broadcast-filter
+broadcast-filter-ipv6
+called-station-id                      Customize called-station-id
+captive-portal                         Enable Captive Portal
+cdc-enable                             Advertize Cellular Data Capability attribute of MBO. Has no effect unless MBO enabled.
+cluster-preemption
+content-filtering                      OpenDNS based content filtering
+delete-pmkcache                        Delete pmk cache entry when user entry is deleted. Default is disabled
+deny-inter-user-bridging
+deny-intra-vlan-traffic
+deny-local-routing
+denylist
+disable
+disable-on-6ghz-mesh
+dmo-channel-utilization-threshold
+dmo-client-threshold
+dot11k
+dot11k-profile                         802.11k Profile
+dot11r                                 Enable Fast BSS Transition
+dot1x-timer-idrequest-period
+dot1x-wpa-key-period
+dot1x-wpa-key-retries
+download-role
+dtim-period
+dynamic-multicast-optimization
+enable                                 Enable  profile
+enforce-dhcp
+essid                                  ESSID
+explicit-ageout-client
+external-server                        Use External Server for Authentication
+facebook-xwf-role
+forward-mode
+ftm-responder-enable
+g-basic-rates                          [1,2,5,6,9,11,12,18,24,36,48,54],define a set of modulation rates to use for the clients on the 2.4GHz band
+g-beacon-rate                          [1,2,5,6,9,11,12,18,24,36,48,54,default],define beacon rate to use on the 2.4GHz band
+g-max-tx-rate                          [1,2,5,6,9,11,12,18,24,36,48,54],configures the specify the maximum transmission rate for the 2.4GHz band
+g-min-tx-rate                          [1,2,5,6,9,11,12,18,24,36,48,54],configures the specify the minimum transmission rate for the 2.4GHz band
+g-tx-rates                             [1,2,5,6,9,11,12,18,24,36,48,54],configures specify transmission rate at which Instant AP can transmit data to
+gw-auth-server
+gw-profile
+he-guard-interval                      Enable/Disable supported HE guard intervals. Default: All enabled
+he-mu-mimo-disable                     Enable/Disable HE DL MU-MIMO. (802.11ax APs only). Default enable
+he-mu-ofdma-disable                    Enable/Disable HE MU-OFDMA. (802.11ax APs only). Default enable
+he-txbf-disable                        Enable/Disable HE TXBF. Default enable
+he-ul-mu-mimo                          Enable/Disable HE UL MU-MIMO. (802.11ax APs only). Default disable
+hide-ssid
+high-efficiency-disable
+high-efficiency-enable
+high-throughput-disable
+high-throughput-enable
+hotspot-profile
+inactivity-timeout
+index
+key-duration                           802.11r R1 Key Ageout. Range: 60-86400, Default: 3600
+l2-auth-failthrough
+l2switch-mode
+leap-use-session-key
+local-probe-req-thresh
+mac-authentication                     MAC Address Authentication
+mac-authentication-delimiter
+mac-authentication-upper-case
+max-authentication-failures
+max-clients-threshold
+max-ipv4-users
+max-retries                            The maximum number of retries the Instant AP attempts when the client is not responding to the 802.11 frames. D
+mbo-enable                             Enable Agile Multiband (MBO). Causes mfp-capable, 11k and 11u-interworking to be enabled implicitly on the AP.
+mdid                                   802.11r Mobility Domain ID. Range: 1-65535 (2 octets), Default: 1
+mfp-capable
+mfp-required
+mpdu-agg-disable
+mpsk-cloud-auth
+mpsk-local
+multicast-rate                         [6,9,12,18,24,36,48,54,mcs0-mcs15], set static rate for multicast video priority stream
+multicast-rate-optimization
+no                                     Delete command
+okc
+openflow-enable
+opmode                                 SSID operation mode - opensystem/wpa2-aes/wpa2-psk-aes/wpa-tkip/wpa-psk-tkip/wpa-tkip,wpa2-aes/wpa-psk-tkip,wpa
+opmode-transition
+opmode-transition-disable
+out-of-service
+per-user-bandwidth-limit
+priority-use-local-cache-auth
+radius-accounting                      Enable Radius accounting
+radius-accounting-mode
+radius-interim-accounting-interval     Enable Radius interim accounting and set interval
+radius-reauth-interval
+refresh-direction
+rf-band                                RF Band - 2.4 or 5.0 or all or none
+rf-band-6ghz
+rrm-quiet-ie
+rts-threshold                          Packets bigger than this use RTS and CTS. Applies only to upstream Mesh VAP. Default: 2333
+rx-ampdu-agg-disable                   Enable/Disable Rx AMPDU in BA negotiation
+server-load-balancing
+set-role
+set-role-by-ssid
+set-role-mac-auth
+set-role-machine-auth
+set-role-pre-auth
+set-role-unrestricted
+set-vlan
+short-preamble-disable
+strict-svp
+supported-mcs-set                      [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23],define a set of MCS rates for HT channels
+temporal-diversity
+termination
+time-range                             NTP needs to work for this feature to work correctly
+tspec
+tspec-bandwidth
+type                                   Network Type - employee or guest or voice
+use-ip-for-calling-station             Replace client mac with client ip for calling-station-id
+utf8
+very-high-throughput-disable           Disable support for Very High Throughput (802.11ac)
+vht-mu-txbf-disable
+vht-supported-mcs-map                  [-,7,8,9],define a combination of VHT MCS and spatial streams as a VHT MCS rate set
+vht-txbf-explicit-disable
+vlan                                   VLAN information
+wep-key                                WEP Key and Index
+wispr
+wmm-background-dscp
+wmm-background-share
+wmm-best-effort-dscp
+wmm-best-effort-share
+wmm-uapsd-disable
+wmm-video-dscp
+wmm-video-share
+wmm-voice-dscp
+wmm-voice-share
+work-without-uplink
+wpa-passphrase                         WPA key
+zone                                   Configure a zone name for the radio profile.

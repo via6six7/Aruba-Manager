@@ -12,7 +12,7 @@ from app.adapters.aruba_instant import ArubaInstantRestAdapter, ArubaInstantSSHA
 from app.adapters.base import AdapterError, CollectSpec, DeviceIdentityMismatch, DeviceProtocolError
 from app.adapters.parsers import get_ssid_profile, parse_wlans
 from app.adapters.rest import probe_rest_identity
-from app.adapters.ssh import probe_ssh_identity
+from app.adapters.ssh import factory_first_login, probe_ssh_identity, run_ssh_commands
 from app.crypto import CryptoBox
 from app.database import SessionLocal
 from app.models import (
@@ -37,10 +37,12 @@ from app.services.diagnostic_bundles import enforce_bundle_retention, store_bund
 from app.services.diagnostics import MAX_BUNDLE_BYTES, MAX_COLLECT_SECONDS, profile_commands
 from app.services.exports import load_target, sweep_exports, test_target
 from app.services.observations import analyze_clients, parse_summary_facts, store_observation
-from app.services.credentials import decrypt_password
+from app.schemas import CredentialProfileCreate
+from app.services.credentials import create_profile, decrypt_password
+from app.services.factory import device_login_profile_name, generate_device_password
 from app.services.jobs import enqueue_job
 from app.settings import get_settings
-from app.wlan import state_hash, verify_profile_state
+from app.wlan import dialect_for, state_hash, verify_profile_state
 
 
 logging.basicConfig(
@@ -296,6 +298,7 @@ def _adapter(ap: AccessPoint, profile: CredentialProfile, protocol: str, passwor
         username=profile.username,
         password=password,
         expected_host_key_line=ap.ssh_host_key_line,
+        dialect=dialect_for(ap.os_family),
     )
 
 
@@ -1339,12 +1342,98 @@ def _export_test_job(db: Session, job: Job) -> dict:
     return {"ok": True, "location": location}
 
 
+def _login_works(address: str, port: int, username: str, password: str, host_key_line: str) -> bool:
+    try:
+        run_ssh_commands(host=address, port=port, username=username, password=password, expected_host_key_line=host_key_line, commands=["show version"])
+        return True
+    except Exception:
+        return False
+
+
+def _factory_setup_job(db: Session, job: Job) -> dict:
+    """Set a new management password on a factory-default AP, keep it in a profile of its own, then discover the AP.
+
+    Order matters because the AP cannot be asked what it was set to: the new credential is committed BEFORE the AP is changed,
+    and if the AP session fails part-way the new password is tried before the credential is thrown away.
+    """
+    ap = _load_ap(db, job.access_point_id)
+    old = ap.credential_profile
+    if not (ap.capabilities.get("ssh_reachable") and ap.ssh_trusted_at and ap.ssh_host_key_line):
+        raise DeviceIdentityMismatch("SSH identity is not trusted or SSH is unavailable")
+    current = decrypt_password(old, CryptoBox())
+    new_password = generate_device_password()
+    taken = set(db.scalars(select(CredentialProfile.name)))
+    profile = create_profile(
+        db,
+        data=CredentialProfileCreate(
+            name=device_login_profile_name(ap.name or ap.address, taken),
+            username=old.username,
+            password=new_password,
+            preferred_protocol="ssh",
+            rest_port=old.rest_port,
+            ssh_port=old.ssh_port,
+            rest_tls_mode=old.rest_tls_mode,
+        ),
+        created_by=job.requested_by,
+    )
+    profile_id = profile.id
+    db.commit()                       # the new credential must survive a crash between the AP change and the end of this job
+    ap = _load_ap(db, job.access_point_id)
+    old = ap.credential_profile
+    try:
+        outcome = factory_first_login(
+            host=ap.address, port=old.ssh_port, username=old.username, current_password=current,
+            new_password=new_password, expected_host_key_line=ap.ssh_host_key_line,
+        )
+    except Exception:
+        if _login_works(ap.address, old.ssh_port, old.username, new_password, ap.ssh_host_key_line):
+            outcome = {"password_change_required": True, "changed": True}     # the change went through before the session broke
+        else:
+            db.rollback()
+            doomed = db.get(CredentialProfile, profile_id)
+            if doomed is not None:
+                db.delete(doomed)
+                db.commit()
+            raise
+    if not outcome.get("changed"):
+        # The default login worked and no password change was asked for: the AP is not at factory defaults after all.
+        doomed = db.get(CredentialProfile, profile_id)
+        if doomed is not None:
+            db.delete(doomed)
+            db.flush()
+        changed, verified, used = False, True, old.name
+    else:
+        verified = _login_works(ap.address, old.ssh_port, old.username, new_password, ap.ssh_host_key_line)
+        ap.credential_profile_id = profile_id
+        changed, used = True, profile.name
+        if not verified:
+            ap.status = "error"
+            ap.last_error = "the AP's password was changed but a fresh login with it could not be confirmed; its credential is kept"
+    record_event(
+        db,
+        action="ap.factory_setup",
+        actor_user_id=job.requested_by,
+        object_type="access_point",
+        object_id=ap.id,
+        success=verified,
+        details={"password_changed": changed, "verified": verified, "credential_profile": used},
+    )
+    if verified:
+        ap.status = "queued"
+        enqueue_job(db, job_type="discover", access_point_id=ap.id, requested_by=job.requested_by,
+                    payload={"trigger": "factory-setup", "protocol": "ssh"})
+    else:
+        raise DeviceProtocolError("the AP's password was changed but a fresh login with the new credential failed; see the credential kept for this AP")
+    return {"password_changed": changed, "verified": verified, "credential_profile": used}
+
+
 _HANDLERS: dict[str, Callable[[Session, Job], dict]] = {
     "probe": _probe_job,
     "discover": _discover_job,
     "backup": _backup_job,
     "diagnostics": _diagnostics_job,
     "observe": _observe_job,
+    "factory_setup": _factory_setup_job,
     "export_probe": _export_probe_job,
     "export_test": _export_test_job,
 }

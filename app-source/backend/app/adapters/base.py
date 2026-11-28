@@ -26,6 +26,12 @@ class DeviceProtocolError(AdapterError):
     code = "device_protocol_error"
 
 
+class FactoryDefaultAP(DeviceProtocolError):
+    """The AP accepted the login but is still at factory defaults and asks for a new management password first."""
+
+    code = "factory_default_ap"
+
+
 class UnsupportedDevice(AdapterError):
     code = "unsupported_device"
 

@@ -121,7 +121,8 @@ The release uses the following compatibility states:
 | Status | Meaning | Local write |
 |---|---|---:|
 | `supported` | Cataloged Instant AOS-8 model and reviewed firmware range | eligible after operational checks |
-| `central_managed` | AOS 10 detected | blocked |
+| `supported_aos10_local` | AOS 10 AP that is not set up in Central ("Managed Via: Local"), on a model and release that were written to on hardware (AP-325: 10.4.1.10, 10.4.1.9) | eligible after operational checks |
+| `central_managed` | AOS 10 detected on anything else (set up in Central, or a model/release not yet validated) | blocked |
 | `externally_managed` | The AP reports "Managed Via" something other than Local (for example AirWave or Central) | blocked |
 | `instant_not_supported` | Exact model is detection-only for AOS 10 | blocked |
 | `uncataloged_read_only` | Model is not in the active catalog | blocked |
@@ -147,7 +148,7 @@ The built-in policy records AP-515 as:
 }
 ```
 
-An AP-515 running Instant 8.10.x or 8.13.3.x can therefore progress through the normal trust, backup, preview, canary, verify, and rollback workflow. The same hardware running AOS 10 is displayed as Central managed and is not given a local configuration button.
+An AP-515 running Instant 8.10.x or 8.13.3.x can therefore progress through the normal trust, backup, preview, canary, verify, and rollback workflow. The same hardware running AOS 10 is displayed as Central managed and is not given a local configuration button, except an AP-325 on a validated AOS 10 release that is not set up in Central (`supported_aos10_local`).
 
 ### Future models
 
@@ -539,7 +540,7 @@ Do not delete the file. Future migration containers require the secret path to e
 
 ### 1. Confirm device mode
 
-This release directly manages **standalone Instant AOS-8**. AOS-10 devices are Central managed and remain read-only in the local adapter.
+This release directly manages **standalone Instant AOS-8** and, for the model and releases listed under `supported_aos10_local`, AOS 10 access points that are not set up in Aruba Central. Every other AOS-10 device remains read-only in the local adapter.
 
 ### 2. Prepare Instant access
 
@@ -719,7 +720,7 @@ Rediscover affected APs. A model that is no longer in the active catalog returns
 - The file must be mounted directly under `/etc/aruba-manager/platforms/`.
 - Any content change causes startup/preflight failure until the digest is intentionally updated.
 - An unknown/newer firmware remains read-only unless its reviewed range is explicitly represented.
-- AOS 10 remains blocked from local writes based on the detected firmware major version.
+- AOS 10 stays blocked from local writes unless the AP reports "Managed Via: Local" with Central "Not Set Up" AND its model and release are in `AOS10_LOCAL_WRITE_VALIDATED` (only what was written to on hardware).
 - Set `common_wlan_profile` to `false` until the current adapter is validated on representative hardware.
 
 ## Routine operations
@@ -942,7 +943,7 @@ The AP firmware is newer than the reviewed maximum. Leave it read-only until a r
 
 ### AP is `central_managed`
 
-AOS 10 was detected. Direct local writes are intentionally unavailable. Use Aruba Central or a future Central API connector.
+AOS 10 was detected and the AP is either set up in Central, or its model or release has not been validated for local writes (the validated list is in the platform assessment). Use Aruba Central, or ask for the model to be validated on hardware.
 
 ### AP is `rediscovery_required`
 
@@ -1013,7 +1014,7 @@ A release is not production-approved when any of these remains unresolved:
 - unmanaged same-name SSID overwrite;
 - manager-owned drift bypass;
 - multi-AP deployment without a canary;
-- write to AOS 10, uncataloged, unreviewed, or out-of-range firmware;
+- write to AOS 10 other than a validated model and release in local mode, or to uncataloged, unreviewed, or out-of-range firmware;
 - unpinned or digest-mismatched platform overlay;
 - failed test, migration, preflight, restore drill, or representative hardware test.
 
@@ -1027,7 +1028,7 @@ The source release is designed to validate:
 Python compilation
 JavaScript syntax
 Shell syntax
-Database migrations through 0007_observations
+Database migrations through 0008_factory_setup
 Automated unit/integration tests
 97-entry catalog consistency
 AP-515 compatibility and AP-725/AOS-10 boundary tests

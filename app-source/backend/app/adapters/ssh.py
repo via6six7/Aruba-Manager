@@ -7,6 +7,7 @@ from dataclasses import asdict
 from app.adapters.base import (
     CollectSpec,
     DeviceAuthenticationError,
+    FactoryDefaultAP,
     DeviceIdentityMismatch,
     DeviceProtocolError,
     NetworkUnavailable,
@@ -16,6 +17,11 @@ from app.adapters.base import (
 from app.adapters.parsers import clean_raw_output, cli_rejection
 from app.settings import get_settings
 
+
+# A factory-default AP logs the default user in and then insists on a new management password before it gives a shell.
+# Seen on a real AP-325 (AOS 10.4.1.9) over both the serial console and SSH: "Input new mgmt password:".
+_FACTORY_PROMPT = re.compile(r"(?i)input new mgmt password\s*:?\s*$")
+_FACTORY_MESSAGE = "the AP is still at factory defaults and is asking for a new management password; run Factory setup first"
 
 _PROMPT_RE = re.compile(r"(?m)(?:^|\n)[^\n]{0,160}(?:\([^\n]+\))?[#>]\s*$")
 _MAX_OUTPUT = 12 * 1024 * 1024
@@ -132,6 +138,8 @@ async def _read_until_prompt(stream, timeout: float) -> str:
         if size > _MAX_OUTPUT:
             raise DeviceProtocolError("SSH command output exceeded safety limit")
         text = "".join(chunks)
+        if _FACTORY_PROMPT.search(text):
+            raise FactoryDefaultAP(_FACTORY_MESSAGE)
         if _PROMPT_RE.search(text):
             return text
     text = "".join(chunks)
@@ -140,13 +148,24 @@ async def _read_until_prompt(stream, timeout: float) -> str:
     raise DeviceProtocolError("SSH session closed before a CLI prompt was received")
 
 
+def pinned_known_hosts(host: str, port: int, host_key_line: str) -> bytes:
+    """known_hosts data that trusts exactly one host key for `host`.
+
+    asyncssh looks a connection up with the port set to None when it is the default port (22), so a bracketed
+    "[host]:22" entry never matches and every connection to port 22 failed with "Host key is not trusted" even though
+    the key was the one just approved. OpenSSH writes the plain host for port 22 and "[host]:port" otherwise; so does this.
+    Found on a real AP-325 (the earlier tests all used a non-default port)."""
+    pattern = host if int(port) == 22 else f"[{host}]:{int(port)}"
+    return f"{pattern} {host_key_line}\n".encode("ascii")
+
+
 def _connect_kwargs(host: str, port: int, username: str, password: str, expected_host_key_line: str) -> dict:
     """Connection options shared by every SSH session: pinned host key, password only, modern algorithms."""
     settings = get_settings()
     return {
         "username": username,
         "password": password,
-        "known_hosts": f"[{host}]:{port} {expected_host_key_line}\n".encode("ascii"),
+        "known_hosts": pinned_known_hosts(host, port, expected_host_key_line),
         "client_keys": [],
         "agent_path": None,
         "config": None,
@@ -190,6 +209,8 @@ async def _run_commands(
             try:
                 try:
                     await _read_until_prompt(process.stdout, settings.network_command_timeout_seconds)
+                except FactoryDefaultAP:
+                    raise
                 except DeviceProtocolError:
                     process.stdin.write("\n")
                     await process.stdin.drain()
@@ -199,6 +220,8 @@ async def _run_commands(
                 await process.stdin.drain()
                 try:
                     await _read_until_prompt(process.stdout, settings.network_command_timeout_seconds)
+                except FactoryDefaultAP:
+                    raise
                 except DeviceProtocolError:
                     pass
 
@@ -243,6 +266,103 @@ def run_ssh_commands(
             password=password,
             expected_host_key_line=expected_host_key_line,
             commands=commands,
+        )
+    )
+
+
+_FACTORY_AGAIN = re.compile(r"(?i)(?:again|re-?enter|re-?type|confirm)[^\r\n]*:\s*$")
+_FACTORY_REJECT = re.compile(r"(?i)(?:empty|do not match|not match|mismatch|too short|too long|weak|invalid|must|complex|not allowed)")
+
+
+async def _factory_first_login(
+    *,
+    host: str,
+    port: int,
+    username: str,
+    current_password: str,
+    new_password: str,
+    expected_host_key_line: str,
+) -> dict:
+    """Log a factory-default AP in with its default credentials and answer its forced "new management password" prompts.
+
+    Nothing the AP prints is ever put into an error message: a terminal may echo what was typed. The caller verifies the
+    result with a fresh login using the new password.
+    """
+    asyncssh = _import_asyncssh()
+    settings = get_settings()
+    loop = asyncio.get_running_loop()
+    try:
+        async with asyncssh.connect(
+            host, port=port, **_connect_kwargs(host, port, username, current_password, expected_host_key_line)
+        ) as connection:
+            process = await connection.create_process(
+                term_type="vt100", term_size=(200, 48), encoding="utf-8", errors="replace"
+            )
+            try:
+                deadline = loop.time() + settings.network_command_timeout_seconds
+                buffer = ""
+                sent = 0          # how many times the new password has been typed
+                while True:
+                    remaining = deadline - loop.time()
+                    if remaining <= 0:
+                        raise DeviceProtocolError("timed out during the AP's first-login password change")
+                    try:
+                        chunk = await asyncio.wait_for(process.stdout.read(4096), timeout=remaining)
+                    except asyncio.TimeoutError as exc:
+                        raise DeviceProtocolError("timed out during the AP's first-login password change") from exc
+                    if chunk == "":
+                        raise DeviceProtocolError("the AP closed the session during the first-login password change")
+                    buffer = (buffer + chunk)[-2000:]
+                    if _FACTORY_PROMPT.search(buffer):
+                        if sent >= 2:
+                            raise DeviceProtocolError("the AP kept asking for a new password after it was given twice")
+                        if sent == 1:
+                            detail = " (it may be too short or not complex enough)" if _FACTORY_REJECT.search(buffer) else ""
+                            raise DeviceProtocolError(f"the AP rejected the new management password{detail}")
+                        process.stdin.write(new_password + "\n")
+                        await process.stdin.drain()
+                        sent, buffer = 1, ""
+                    elif sent == 1 and _FACTORY_AGAIN.search(buffer):
+                        process.stdin.write(new_password + "\n")
+                        await process.stdin.drain()
+                        sent, buffer = 2, ""
+                    elif _PROMPT_RE.search(buffer):
+                        process.stdin.write("exit\n")
+                        await process.stdin.drain()
+                        return {"password_change_required": sent > 0, "changed": sent > 0}
+            finally:
+                process.close()
+    except asyncssh.HostKeyNotVerifiable as exc:
+        raise DeviceIdentityMismatch(f"SSH host key verification failed: {exc}") from exc
+    except asyncssh.PermissionDenied as exc:
+        raise DeviceAuthenticationError(
+            "the AP refused the login (wrong serial number, or it already has a different management password)"
+        ) from exc
+    except DeviceProtocolError:
+        raise
+    except (OSError, asyncio.TimeoutError, asyncssh.Error) as exc:
+        raise NetworkUnavailable(f"SSH connection failed: {exc}") from exc
+
+
+def factory_first_login(
+    *,
+    host: str,
+    port: int,
+    username: str,
+    current_password: str,
+    new_password: str,
+    expected_host_key_line: str | None,
+) -> dict:
+    if not expected_host_key_line:
+        raise DeviceIdentityMismatch("SSH host key has not been trusted")
+    return asyncio.run(
+        _factory_first_login(
+            host=host,
+            port=port,
+            username=username,
+            current_password=current_password,
+            new_password=new_password,
+            expected_host_key_line=expected_host_key_line,
         )
     )
 
@@ -373,6 +493,8 @@ async def _collect_sections(
                 first = await _read_section(
                     process.stdout, prompt=None, timeout=settings.network_command_timeout_seconds, max_bytes=65536
                 )
+                if _FACTORY_PROMPT.search(first.text):
+                    raise FactoryDefaultAP(_FACTORY_MESSAGE)
                 if first.outcome != "prompt":
                     process.stdin.write("\n")
                     await process.stdin.drain()

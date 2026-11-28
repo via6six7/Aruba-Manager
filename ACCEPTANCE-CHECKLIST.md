@@ -166,7 +166,7 @@
 - [ ] The first full deployment reaches `/readyz` and presents the generated application credentials.
 - [ ] Record total elapsed time, VM CPU/RAM, Proxmox storage type, and WAN throughput for Beta sizing.
 
-## v0.1.5.2-alpha.2 feature acceptance (manual, on a real VM with a real AP)
+## v0.1.5.2-alpha.4 feature acceptance (manual, on a real VM with a real AP)
 
 Run these after the install reaches `/readyz` and the GUI loads. Everything below was tested against fixtures, imitation CLI
 servers and a real PostgreSQL stack, but not against a real access point except where a real capture was used.
@@ -180,5 +180,8 @@ servers and a real PostgreSQL stack, but not against a real access point except 
 - [ ] Security / Network Services configuration sections: compare with the AP's configuration. Anything missing should appear under "Other configuration blocks"; report the header spelling.
 - [ ] Sites & Maps: create a site, building and floor, upload a PNG plan, set the scale from a known distance, draw a few walls, place an AP, draw a coverage zone, Save, and reload. Compare the heat map with a few real signal readings and note the difference.
 - [ ] Help & CLI guide: search `tech support`, `clients`, `fingerprint`; open an entry and use Copy command.
+- [ ] Factory-default AP: reset an AP, create a credential profile (admin / serial number, SSH), add it, tick "This access point is at factory defaults" when you approve the SSH key, and confirm the AP comes online with a "<name> device login" profile and a Diagnostics snapshot works.
+- [ ] AOS 10 write: on an AP-325 that is not set up in Central, deploy a test SSID with a canary, confirm it appears on the AP, edit it, roll back, remove it; confirm the preview warns that 802.11v is not applied.
+- [ ] AP-315: repeat the two items above and record the firmware, the exact message of anything the AP refused, and whether `dot11v` is accepted. Writes stay blocked on it until that has been done.
 - [ ] Record anything that looked wrong, with the page, the AP model and firmware.
 

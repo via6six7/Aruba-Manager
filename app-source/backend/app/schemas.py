@@ -95,6 +95,8 @@ class TrustDeviceRequest(BaseModel):
     rest_fingerprint_sha256: str | None = Field(default=None, max_length=95)
     trust_ssh: bool = False
     ssh_host_key_fingerprint: str | None = Field(default=None, max_length=128)
+    # The AP is at factory defaults (login admin / serial number): after trust, set a new management password first.
+    factory_default: bool = False
 
 
 class AccessPointOut(APIModel):

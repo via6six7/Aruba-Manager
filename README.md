@@ -1,4 +1,4 @@
-# Aruba Standalone Manager Installer v0.1.5.2-alpha.2
+# Aruba Standalone Manager Installer v0.1.5.2-alpha.4
 
 ## What is new in this package
 
@@ -13,11 +13,18 @@ adds, in the application (release 0.1.4.5; the number is pinned by the installer
 - **Security**, **Network Services** and **Guests & Clients**: read-only views, with live readings from the AP;
 - a searchable **Help & CLI guide** that labels every entry by how well it is verified.
 
-Since v0.1.5.2-alpha.1 (use this package instead): behaviour found wrong when the pages were checked against a real AP-325 over its
+Since v0.1.5.2-alpha.3 (use this package instead): a factory-default AP can be set up from the trust dialog (new random management password, kept
+encrypted per AP), and an AP-325 on AOS 10.4.1.10 or 10.4.1.9 that is not set up in Central can be changed from here (SSID profiles with canary, verify and
+rollback), tested on one real AP of each release. The AP-315 is not covered yet.
+
+Since v0.1.5.2-alpha.2: SSH and SFTP connections to port 22 now trust the host key you approved (before, the
+pinned entry never matched on the default port, so an AOS 10 AP could not be discovered). Found on a real AP-325 through a Proxmox install.
+
+Since v0.1.5.2-alpha.1: behaviour found wrong when the pages were checked against a real AP-325 over its
 serial console is fixed (a client table showing two bogus clients, a factory SSID listed as a guest network, a snapshot command the AP
 refuses), and 34 Help entries are now labelled "seen on your AP". See `app-source/CHANGELOG.md`.
 
-Four database migrations (0004 to 0007) run automatically. See `app-source/RELEASE-NOTES.md` for what is and is not validated
+Five database migrations (0004 to 0008) run automatically. See `app-source/RELEASE-NOTES.md` for what is and is not validated
 and `app-source/docs/UPGRADE.md` before upgrading an existing VM. The installer itself is unchanged apart from its version
 label and rebuilt binaries.
 

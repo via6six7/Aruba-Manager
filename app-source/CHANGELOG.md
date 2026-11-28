@@ -1,9 +1,37 @@
 # Changelog
 
-## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.2, 2026-11-22)
+## 0.1.4.5 — backups, diagnostics, sites and maps, live readings, help (package v0.1.5.2-alpha.4, 2026-11-22)
 
-The application release number stays 0.1.4.5 because the packaged installer binaries pin it; the package version changes. Migrations `0004_backups`, `0005_diagnostics`, `0006_sites` and `0007_observations` add the schema.
+The application release number stays 0.1.4.5 because the packaged installer binaries pin it; the package version changes. Migrations `0004_backups`, `0005_diagnostics`, `0006_sites`, `0007_observations` and `0008_factory_setup` add the schema.
 
+### Changed since v0.1.5.2-alpha.3 (controller readiness, tested on real AP-325s)
+
+- **Added: factory-default AP setup.** A factory AP accepts `admin` with its serial number as the password and then forces a new management
+  password before it gives a shell (seen on AP-325s, over serial and SSH). Ticking "This access point is at factory defaults" when approving
+  the SSH identity queues a `factory_setup` job (migration `0008_factory_setup`): it sets a random 24-character password, stores it encrypted
+  in a new credential profile "<AP> device login" that belongs to that AP alone, confirms it with a fresh login, then discovers the AP. The
+  new credential is committed before the AP is changed, a broken session is recovered by trying the new password, an AP that is not at
+  factory defaults is left alone, and normal operations now stop at the prompt (error `factory_default_ap`) instead of answering it with an
+  empty line. Tested against an in-process imitation of the AP and on a real AP-325 (10.4.1.10).
+- **Added: writes to AOS 10 access points in local mode.** An AOS 10 AP that reports "Aruba Central: Not Set Up" and "Managed Via: Local"
+  is writable (`supported_aos10_local`) on the model and releases that were written to on hardware: AP-325 on 10.4.1.10 and 10.4.1.9. The
+  whole cycle (preview with a warning, canary deploy with a backup, read-back, edit and redeploy, rollback, remove) was run through this
+  application's API and worker on a real AP of each release and left each AP's configuration as it started (apart from the AP deleting its own
+  factory SSID when the first SSID is committed). The AOS 10 SSID profile has no `dot11v` (`% Parse error`), so that setting is no longer sent
+  and no longer compared on AOS 10; the preview says so. Every other AOS 10 AP stays read-only.
+- **Fixed: a login banner could lead a backup.** "Please change default password to private ones before any other operator." appears at
+  the start of the first command's output while an AP still has its default password; it is no longer stored in configurations or bundles.
+- 3 new Help entries (factory setup, AOS 10 local mode, the factory prompt): 257 in all.
+
+### Changed in v0.1.5.2-alpha.3 (found by installing alpha.2 on Proxmox VE 9.2.3 and importing a real AP-325)
+
+- **Fixed: no SSH or SFTP connection to port 22 could ever be trusted.** The approved host key was pinned as `[host]:22`, but
+  asyncssh looks a connection to the default port up as plain `host`, so the pinned entry never matched and discovery of an
+  AP-325 failed with "SSH host key verification failed: Host key is not trusted" right after the fingerprint had been approved
+  (and again for SFTP off-host copies to a server on port 22). The entry is now the plain host for port 22 and `[host]:port`
+  otherwise (`pinned_known_hosts`, shared by SSH and SFTP). Every earlier test used a non-default port, so none could see it;
+  the new test looks the entry up the way asyncssh does at connect time and fails if the old form is put back. An AOS 10 AP
+  has no REST port, so for it SSH is the only route, which is why this showed up now.
 ### Changed since v0.1.5.2-alpha.1 (found by running against a real AP-325 over its serial console)
 
 - **Fixed: a client table with no clients showed two bogus clients.** The AP prints `Number of Clients :0` and

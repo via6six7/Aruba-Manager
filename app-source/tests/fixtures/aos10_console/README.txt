@@ -13,3 +13,9 @@ virtual-controller key are zero-filled), show_swarm_state, show_aps, show_image,
 Sanitising note: the zero-fill applies to secret values only. An earlier pass also zero-filled the harmless 'Key Management' column
 of show_network (its header contains 'Key'); the AP printed 'none' there and the file now says so (a test guards it).
 Not captured: a populated show clients row, show tech-support, anything with an auth server, SNMP or an HTTP proxy configured.
+
+Third batch (AP-325 on AOS 10.4.1.10 LSR, factory-fresh, 2026-11-22): ssid_profile_commands.txt is the public `?` help of
+`wlan ssid-profile` (note: no `dot11v`); ssid_profile_committed.txt is the SSID block the AP wrote after a committed transaction
+(the passphrase value is replaced by a placeholder); commit_apply.txt shows the commit model and the `% Parse error` that `dot11v`
+caused. Findings: the first committed SSID makes the AP delete its factory 'SetMeUp' SSID and access rule, and a banner line
+("Please change default password...") can lead the first command's output.
